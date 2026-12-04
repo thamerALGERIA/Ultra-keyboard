@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_app_name" translatable="false">Ultra-keyboard</string>
+    <string name="settings_setup_heading">Set up your keyboard</string>
+    <string name="settings_enable_status">Enable Ultra-keyboard in Android settings.</string>
+    <string name="settings_select_status">Ultra-keyboard is enabled. Select it to start typing.</string>
+    <string name="settings_ready_status">Ultra-keyboard is active. Try it below.</string>
+    <string name="settings_enable">Enable in Android settings</string>
+    <string name="settings_select">Select Ultra-keyboard</string>
+    <string name="settings_switch">Switch keyboard</string>
+    <string name="settings_system_unavailable">Open Android settings and look for On-screen keyboard.</string>
+    <string name="settings_test_label">Try typing</string>
+    <string name="settings_test_hint">Type here to test your layout</string>
+    <string name="settings_language_title">Languages and layouts</string>
+    <string name="settings_language_detail">Enable the layouts you use and choose their switching order.</string>
+    <string name="settings_manage_layouts">Manage layouts</string>
+    <plurals name="settings_enabled_count">
+        <item quantity="one">%d layout enabled</item>
+        <item quantity="other">%d layouts enabled</item>
+    </plurals>
+    <string name="settings_back">Back to settings</string>
+    <string name="settings_search">Search languages or layouts</string>
+    <string name="settings_enabled_heading">Switching order</string>
+    <string name="settings_all_heading">All languages</string>
+    <string name="settings_no_matches">No matching layouts</string>
+    <string name="settings_keep_one">Keep at least one layout enabled.</string>
+    <string name="settings_layout_name">%1$s · %2$s</string>
+    <string name="settings_move_up">Move %1$s up</string>
+    <string name="settings_move_down">Move %1$s down</string>
+    <string name="settings_appearance">Appearance and feedback</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_value">Theme · %1$s</string>
+    <string name="settings_theme_system">System default</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_height">Key height · %1$d dp</string>
+    <string name="settings_haptics">Vibrate on keypress</string>
+</resources>

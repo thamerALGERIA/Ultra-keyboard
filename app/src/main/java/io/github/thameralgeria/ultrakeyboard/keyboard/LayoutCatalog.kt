@@ -1,0 +1,110 @@
+package io.github.thameralgeria.ultrakeyboard.keyboard
+
+import java.util.Locale
+
+// Adapts key orders from AnySoftKeyboard. See assets/licenses/layouts.txt for provenance.
+object LayoutCatalog {
+    val defaultIds: Set<String> = setOf("en-qwerty", "ar-standard")
+
+    val layouts: List<KeyboardLayout> = listOf(
+        latinLayout("en", "English", LatinArrangement.QWERTY),
+        latinLayout("en", "English", LatinArrangement.QWERTZ),
+        latinLayout("en", "English", LatinArrangement.DVORAK),
+        latinLayout("en", "English", LatinArrangement.COLEMAK),
+        latinLayout("zh-Hans", "简体中文", LatinArrangement.QWERTY, pinyin = true),
+        hindiLayout(),
+        latinLayout("es", "Español", LatinArrangement.QWERTY),
+        latinLayout("es", "Español", LatinArrangement.QWERTZ),
+        arabicLayout(),
+        latinLayout("fr", "Français", LatinArrangement.AZERTY),
+        latinLayout("fr", "Français", LatinArrangement.QWERTY),
+        latinLayout("fr", "Français", LatinArrangement.QWERTZ),
+        bengaliLayout(),
+        latinLayout("pt", "Português", LatinArrangement.QWERTY),
+        latinLayout("pt", "Português", LatinArrangement.QWERTZ),
+        latinLayout("id", "Bahasa Indonesia", LatinArrangement.QWERTY),
+        latinLayout("id", "Bahasa Indonesia", LatinArrangement.QWERTZ),
+        urduLayout(),
+    )
+
+    val symbols: List<List<KeySpec>> = listOf(
+        "1234567890".map { KeySpec(it.toString()) },
+        listOf(
+            KeySpec("@"), KeySpec("#"), KeySpec("\$", listOf("€", "£", "¥", "₹", "₨", "৳")),
+            KeySpec("%", listOf("٪", "‰")), KeySpec("&"), KeySpec("-", listOf("–", "—", "_")),
+            KeySpec("+", listOf("±", "=")), KeySpec("(", listOf("[", "{", "<")),
+            KeySpec(")", listOf("]", "}", ">")), KeySpec("/", listOf("\\", "|", "÷")),
+        ),
+        listOf(
+            KeySpec("*", listOf("×", "^", "~")), KeySpec(":"), KeySpec(";", listOf("؛")),
+            KeySpec("\"", listOf("“", "”", "«", "»")), KeySpec("'", listOf("‘", "’", "`")),
+            KeySpec("!", listOf("¡")), KeySpec("?", listOf("¿", "؟")),
+            KeySpec(",", listOf("،", "，")), KeySpec(".", listOf("…", "。", "।", "۔")),
+        ),
+    )
+
+    val numbers: List<List<KeySpec>> = listOf("123", "456", "789", "0").map { row ->
+        row.map { KeySpec(it.toString()) }
+    }
+}
+
+private enum class LatinArrangement(val title: String, val letterRows: List<String>) {
+    QWERTY("QWERTY", listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")),
+    QWERTZ("QWERTZ", listOf("qwertzuiop", "asdfghjkl", "yxcvbnm")),
+    AZERTY("AZERTY", listOf("azertyuiop", "qsdfghjklm", "wxcvbn'")),
+    DVORAK("Dvorak", listOf("',.pyfgcrl", "aoeuidhtns", "qjkxbmwvz")),
+    COLEMAK("Colemak", listOf("qwfpgjluy;", "arstdhneio", "zxcvbkm")),
+}
+
+private fun latinLayout(
+    languageTag: String,
+    languageName: String,
+    arrangement: LatinArrangement,
+    pinyin: Boolean = false,
+): KeyboardLayout {
+    val rows = arrangement.letterRows.toMutableList()
+    // The standard Spanish and Portuguese mobile layouts give these letters a full-size key.
+    when (languageTag) {
+        "es" -> rows[1] = rows[1] + "ñ"
+        "pt" -> rows[1] = rows[1] + "ç"
+    }
+    val alternatives = latinAlternatives(languageTag)
+    return KeyboardLayout(
+        id = if (pinyin) "zh-pinyin" else "$languageTag-${arrangement.name.lowercase(Locale.ROOT)}",
+        languageName = languageName,
+        optionName = if (pinyin) "拼音 · Pinyin" else arrangement.title,
+        rows = rows.map { row ->
+            row.map { letter ->
+                KeySpec(
+                    text = letter.toString(),
+                    alternatives = alternatives[letter].orEmpty().map(Char::toString),
+                    shiftedText = when (letter) {
+                        '\'' -> "\""
+                        ',' -> "<"
+                        '.' -> ">"
+                        ';' -> ":"
+                        else -> letter.uppercase()
+                    },
+                )
+            }
+        },
+        isPinyin = pinyin,
+        languageTag = languageTag,
+    )
+}
+
+private fun latinAlternatives(languageTag: String): Map<Char, String> = when (languageTag) {
+    "en" -> mapOf(
+        'a' to "áàäâãåæ", 'c' to "ç", 'e' to "éèëê", 'i' to "íìïî",
+        'n' to "ñ", 'o' to "óòöôõœø", 'u' to "úùüû", 'y' to "ýÿ",
+    )
+    "es" -> mapOf('a' to "á", 'e' to "é", 'i' to "í", 'o' to "ó", 'u' to "úü")
+    "fr" -> mapOf(
+        'a' to "àâæ", 'c' to "ç", 'e' to "éèêë", 'i' to "îï",
+        'o' to "ôœ", 'u' to "ùûü", 'y' to "ÿ",
+    )
+    "pt" -> mapOf('a' to "áàâã", 'e' to "éê", 'i' to "í", 'o' to "óôõ", 'u' to "úü")
+    "id" -> mapOf('e' to "éèê")
+    "zh-Hans" -> mapOf('u' to "ü")
+    else -> emptyMap()
+}

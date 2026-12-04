@@ -1,0 +1,55 @@
+AnySoftKeyboard
+Copyright 2009 Menny Even-Danan
+Licensed under the Apache License, Version 2.0. See Apache-2.0.txt.
+
+Ultra-keyboard adapted the key order and selected shift and long-press outputs
+from the following language-pack XML files. The original Android XML, artwork,
+and language-pack dictionaries are not included.
+
+Source revision e62726fb6c1f298f87e76336f3edaeeca7f4f1fe
+https://github.com/AnySoftKeyboard/AnySoftKeyboard/tree/e62726fb6c1f298f87e76336f3edaeeca7f4f1fe/addons/languages
+
+Paths relative to addons/languages:
+- arabic/pack/src/main/res/xml/aosp.xml
+- dutch/pack/src/main/res/xml/dutch_qwertz.xml
+- english/pack/src/main/res/xml/qwerty.xml
+- english/pack/src/main/res/xml/colemak.xml
+- english/pack/src/main/res/xml/dvorak.xml
+- french/pack/src/main/res/xml/azerty.xml
+- hindi/pack/src/main/res/xml/hindi_inscript.xml
+- indonesian/pack/src/main/res/xml/indonesian_qwerty.xml
+- portuguese/pack/src/main/res/xml/qwerty_with_symbols.xml
+- spain/pack/src/main/res/xml/es_qwerty.xml
+- urdu/pack/src/main/res/xml/urdu_with_symbols.xml
+
+The AnySoftKeyboard Arabic layout above was derived from Android Open Source
+Project LatinIME Arabic layouts. Copyright 2011, 2012, The Android Open Source
+Project. Licensed under Apache License, Version 2.0. See Apache-2.0.txt.
+https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/refs/heads/master/java/res/xml/
+
+Keyman Bengali - INSCRIPT Basic
+Ultra-keyboard adapted key assignments from the Keyman source and reorganized
+several keys for phone screens. Source revision c5b9af9e465cb116a9793caa2d773e3cb5e73e0d.
+https://github.com/keymanapp/keyboards/tree/c5b9af9e465cb116a9793caa2d773e3cb5e73e0d/release/basic/basic_kbdinbe2
+
+The MIT License (MIT)
+
+Copyright © 2009-2020 SIL International
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
