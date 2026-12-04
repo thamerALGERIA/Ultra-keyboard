@@ -275,8 +275,8 @@ class SettingsActivity : Activity() {
             addView(body, FrameLayout.LayoutParams(MATCH, WRAP))
         }
         pageScroll = scroll
-        applySystemBars(scroll)
         setContentView(scroll)
+        applySystemBars(scroll)
         body.requestFocus()
         scroll.requestApplyInsets()
         return body
