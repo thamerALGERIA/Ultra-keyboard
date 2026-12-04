@@ -4,19 +4,28 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Point
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import io.github.thameralgeria.ultrakeyboard.R
 import io.github.thameralgeria.ultrakeyboard.keyboard.KeySpec
 import io.github.thameralgeria.ultrakeyboard.keyboard.KeyboardLayout
@@ -41,13 +50,62 @@ class KeyboardView(
     private var haptics = false
     private var alternativesOpen = false
     private var candidateItems = emptyList<String>()
+    private var activeLayout: KeyboardLayout? = null
+    private var symbolsPage = 0
+    private var numberPad = false
+    private var showKeyHints = true
 
     init {
         orientation = VERTICAL
         layoutDirection = View.LAYOUT_DIRECTION_LTR
-        setPadding(dp(3), dp(3), dp(3), dp(3))
-        addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, dp(41)))
+        setPadding(dp(5), dp(3), dp(5), dp(6))
+        addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, dp(49)))
         addView(rows, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        setOnApplyWindowInsetsListener { _, insets ->
+            post(::updateNavigationPadding)
+            insets
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestApplyInsets()
+        post(::updateNavigationPadding)
+    }
+
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight)
+        post(::updateNavigationPadding)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateNavigationPadding() {
+        if (!isAttachedToWindow || width == 0 || height == 0) return
+        val origin = IntArray(2).also(::getLocationOnScreen)
+        val (safeLeft, safeRight, safeBottom) = if (Build.VERSION.SDK_INT >= 30) {
+            val metrics = context.getSystemService(WindowManager::class.java).maximumWindowMetrics
+            val nav = metrics.windowInsets.getInsets(WindowInsets.Type.navigationBars())
+            Triple(
+                (metrics.bounds.left + nav.left - origin[0]).coerceIn(0, nav.left),
+                (origin[0] + width - metrics.bounds.right + nav.right).coerceIn(0, nav.right),
+                (origin[1] + height - metrics.bounds.bottom + nav.bottom).coerceIn(0, nav.bottom),
+            )
+        } else {
+            val insets = rootWindowInsets ?: return
+            val size = Point().also { display?.getRealSize(it) }
+            if (size.x == 0 || size.y == 0) return
+            Triple(
+                (insets.systemWindowInsetLeft - origin[0]).coerceIn(0, insets.systemWindowInsetLeft),
+                (origin[0] + width - size.x + insets.systemWindowInsetRight).coerceIn(0, insets.systemWindowInsetRight),
+                (origin[1] + height - size.y + insets.systemWindowInsetBottom).coerceIn(0, insets.systemWindowInsetBottom),
+            )
+        }
+        val left = dp(5) + safeLeft
+        val right = dp(5) + safeRight
+        val bottom = dp(6) + safeBottom
+        if (paddingLeft != left || paddingRight != right || paddingBottom != bottom) {
+            setPadding(left, dp(3), right, bottom)
+        }
     }
 
     internal fun showKeyboard(
@@ -62,27 +120,39 @@ class KeyboardView(
     ) {
         this.haptics = haptics
         this.alternativesOpen = false
+        this.numberPad = profile.numberPad
+        this.showKeyHints = !profile.sensitive
+        if (!symbols || activeLayout?.id != layout.id) symbolsPage = 0
+        activeLayout = layout
         val config = resources.configuration
         val systemDark = config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         skin = if (themeMode == "dark" || (themeMode == "system" && systemDark)) Skin.dark else Skin.light
         rowHeight = if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             // Leave room for the focused editor on short screens.
-            keyHeightDp.coerceAtMost(((config.screenHeightDp * 0.59f - 47) / 5).toInt().coerceAtLeast(34))
+            keyHeightDp.coerceAtMost(((config.screenHeightDp * 0.59f - 55) / 4).toInt().coerceAtLeast(36))
         } else {
             keyHeightDp
         }
         setBackgroundColor(skin.base)
+        strip.visibility = if (numberPad) View.GONE else View.VISIBLE
         hideLanguagePanel()
         showCandidates(candidates)
+        renderRows(layout, profile, shift, symbols)
+    }
+
+    private fun renderRows(layout: KeyboardLayout, profile: EditorProfile, shift: ShiftState, symbols: Boolean) {
         rows.removeAllViews()
 
         when {
             profile.numberPad -> addNumberRows(profile)
-            symbols -> addTextRows(LayoutCatalog.symbols, null, ShiftState.OFF)
+            symbols -> {
+                val symbolKeys = if (symbolsPage == 0) LayoutCatalog.symbolsFor(layout) else EXTRA_SYMBOLS
+                addTextRows(symbolKeys, null, ShiftState.OFF)
+            }
             else -> addTextRows(layout.rows, layout, shift)
         }
 
-        if (!profile.numberPad) addBottomRow(layout, profile, symbols)
+        if (!profile.numberPad) addBottomRow(layout, profile, shift, symbols)
     }
 
     internal fun showCandidates(candidates: List<String>) {
@@ -112,19 +182,31 @@ class KeyboardView(
         layouts.forEach { layout ->
             val isSelected = layout.id == selected
             val label = "${layout.languageName} · ${layout.optionName}"
-            val item = button(label, label, Kind.CANDIDATE, 16f) {
+            val kind = if (isSelected) Kind.CONTROL else Kind.LETTER
+            val item = button(label, label, kind, 16f) {
                 listener.onSelectLanguage(layout.id)
             }.apply {
                 this.isSelected = isSelected
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START
                 setPadding(dp(16), 0, dp(16), 0)
-                if (isSelected) background = keyBackground(Kind.ACCENT)
+                typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
             languageList.addView(item, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).withMargins(4, 3))
         }
         languageList.addView(
-            button(string(R.string.ime_settings), string(R.string.ime_settings), Kind.CONTROL, 15f) {
-                listener.onOpenSettings()
+            button(string(R.string.ime_manage_layouts), string(R.string.ime_manage_layouts), Kind.TOOLBAR, 15f) {
+                listener.onManageLanguages()
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).withMargins(4, 3),
+        )
+        languageList.addView(
+            button(string(R.string.ime_switch_keyboard), string(R.string.ime_switch_keyboard), Kind.TOOLBAR, 15f) {
+                listener.onSwitchSystemKeyboard()
+            }.apply {
+                setPaddingRelative(dp(14), 0, dp(14), 0)
+                setCompoundDrawablesRelative(
+                    tintedIcon(R.drawable.ime_ic_keyboard, skin.subtle, dp(19)), null, null, null,
+                )
             },
             LayoutParams(LayoutParams.MATCH_PARENT, dp(48)).withMargins(4, 3),
         )
@@ -139,6 +221,27 @@ class KeyboardView(
 
     private fun renderStrip(alternatives: List<String> = emptyList()) {
         strip.removeAllViews()
+        when {
+            panel != null -> {
+                toolbarLabel(string(R.string.ime_languages), null)
+                toolbarIcon(R.drawable.ime_ic_close, R.string.ime_close) {
+                    hideLanguagePanel()
+                    renderStrip()
+                }
+                return
+            }
+            !alternativesOpen && candidateItems.isEmpty() -> {
+                val layout = activeLayout
+                if (layout != null && !numberPad) {
+                    val label = string(R.string.ime_layout_title, layout.languageName, layout.optionName)
+                    toolbarLabel(label, listener::onShowLanguages)
+                } else {
+                    strip.addView(View(context), LayoutParams(0, 1, 1f))
+                }
+                toolbarIcon(R.drawable.ime_ic_settings, R.string.ime_settings, listener::onOpenSettings)
+                return
+            }
+        }
         val scroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -149,8 +252,9 @@ class KeyboardView(
         scroll.addView(scrollItems)
         strip.addView(scroll, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         val entries = if (alternativesOpen) alternatives else candidateItems
-        entries.forEach { entry ->
-            val key = button(visibleKeyText(entry), string(R.string.ime_candidate, entry), Kind.CANDIDATE, 16f) {
+        entries.forEachIndexed { index, entry ->
+            val kind = if (index == 0 && !alternativesOpen) Kind.HIGHLIGHT else Kind.LETTER
+            val key = button(visibleKeyText(entry), string(R.string.ime_candidate, entry), kind, 18f) {
                 if (alternativesOpen) {
                     alternativesOpen = false
                     listener.onText(entry)
@@ -159,39 +263,63 @@ class KeyboardView(
                     listener.onCandidate(entry)
                 }
             }.apply {
-                minWidth = dp(44)
-                setPadding(dp(10), 0, dp(10), 0)
+                minimumWidth = dp(44)
+                setPadding(dp(12), 0, dp(12), 0)
             }
-            scrollItems.addView(key, LayoutParams(LayoutParams.WRAP_CONTENT, dp(35)).withMargins(2, 1))
+            scrollItems.addView(key, LayoutParams(LayoutParams.WRAP_CONTENT, dp(40)).withMargins(2, 1))
         }
-        if (alternativesOpen || panel != null) {
-            toolbarButton("×", R.string.ime_close) {
+        if (alternativesOpen) {
+            toolbarIcon(R.drawable.ime_ic_close, R.string.ime_close) {
                 alternativesOpen = false
-                hideLanguagePanel()
                 renderStrip()
             }
         } else {
-            toolbarButton("⌨", R.string.ime_switch_keyboard, listener::onSwitchSystemKeyboard)
-            toolbarButton("⚙", R.string.ime_settings, listener::onOpenSettings)
+            toolbarIcon(R.drawable.ime_ic_globe, R.string.ime_languages, listener::onShowLanguages)
         }
     }
 
-    private fun toolbarButton(label: String, description: Int, action: () -> Unit) {
+    private fun toolbarLabel(label: String, action: (() -> Unit)?) {
+        val summary = if (action == null) TextView(context).apply {
+            text = label
+            setTextColor(skin.ink)
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setPaddingRelative(dp(10), 0, dp(10), 0)
+        } else {
+            button(label, string(R.string.ime_layout_picker, label), Kind.TOOLBAR, 14f, action).apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setPaddingRelative(dp(12), 0, dp(10), 0)
+                setCompoundDrawablesRelative(
+                    tintedIcon(R.drawable.ime_ic_globe, skin.subtle, dp(18)), null, null, null,
+                )
+                compoundDrawablePadding = dp(8)
+            }
+        }
+        strip.addView(summary, LayoutParams(0, dp(44), 1f).withMargins(2, 1))
+    }
+
+    private fun toolbarIcon(icon: Int, description: Int, action: () -> Unit) {
         strip.addView(
-            button(label, string(description), Kind.CANDIDATE, 21f, action),
-            LayoutParams(dp(41), dp(36)).withMargins(2, 1),
+            iconButton(icon, string(description), Kind.TOOLBAR, action),
+            LayoutParams(dp(48), dp(44)).withMargins(2, 1),
         )
     }
 
     private fun addTextRows(keyRows: List<List<KeySpec>>, layout: KeyboardLayout?, shift: ShiftState) {
         val locale = layout?.languageTag?.let(Locale::forLanguageTag) ?: Locale.ROOT
         val widestRow = keyRows.maxOfOrNull { it.size } ?: return
+        val hasShift = layout != null && keyRows.flatten().any {
+            it.shiftedText != null || it.text.lowercase(locale) != it.text.uppercase(locale)
+        }
         for ((index, keys) in keyRows.withIndex()) {
             val last = index == keyRows.lastIndex
             val row = addRow()
-            val showShift = last && layout != null &&
-                keyRows.any { line -> line.any { key -> key.shiftedText != null || key.text.lowercase(locale) != key.text.uppercase(locale) } }
-            val controlWeight = (widestRow - keys.size).coerceAtLeast(2) / 2f
+            val showShift = last && hasShift
+            val controlWeight = 1.35f
+            val controls = if (last) (if (showShift) 2 else 1) * controlWeight else 0f
+            val insetWeight = ((widestRow - keys.size - controls) / 2f).coerceAtLeast(0f)
+            if (insetWeight > 0f) addGap(row, insetWeight)
 
             if (showShift) {
                 val shiftDescription = when (shift) {
@@ -199,21 +327,27 @@ class KeyboardView(
                     ShiftState.ON -> R.string.ime_shift_on
                     ShiftState.LOCKED -> R.string.ime_shift_locked
                 }
-                val mark = if (shift == ShiftState.LOCKED) "⇪" else "⇧"
-                addKey(row, button(mark, string(shiftDescription), Kind.CONTROL, 21f, listener::onShift), controlWeight)
+                val icon = if (shift == ShiftState.LOCKED) R.drawable.ime_ic_caps else R.drawable.ime_ic_shift
+                val kind = if (shift == ShiftState.OFF) Kind.CONTROL else Kind.HIGHLIGHT
+                addKey(row, iconButton(icon, string(shiftDescription), kind, listener::onShift), controlWeight)
             }
 
             keys.forEach { spec ->
                 val text = if (shift == ShiftState.OFF) spec.text else spec.shiftedText ?: spec.text.uppercase(locale)
                 val alternatives = if (shift == ShiftState.OFF) spec.alternatives else
                     spec.alternatives.map { it.uppercase(locale) }.distinct()
-                val key = button(visibleKeyText(text), text, Kind.LETTER, 21f) { listener.onText(text) }
+                val key = button(visibleKeyText(text), text, Kind.LETTER, if (keys.size >= 11) 19f else 21f) {
+                    listener.onText(text)
+                }
                 key.textLocale = locale
-                if (alternatives.isNotEmpty()) {
+                val options = alternatives.filterNot { it == text }
+                if (options.isNotEmpty()) {
+                    if (showKeyHints) key.hintGlyph = options.first().takeIf { it.codePointCount(0, it.length) == 1 }
+                        ?.let(::visibleKeyText) ?: "·"
                     key.setOnLongClickListener {
                         pressFeedback()
                         alternativesOpen = true
-                        renderStrip(alternatives.filterNot { alternative -> alternative == text })
+                        renderStrip(options)
                         true
                     }
                     addLongClickDescription(key, R.string.ime_key_alternatives)
@@ -222,46 +356,67 @@ class KeyboardView(
             }
 
             if (last) addKey(row, deleteButton(), controlWeight)
+            if (insetWeight > 0f) addGap(row, insetWeight)
         }
     }
 
     private fun addNumberRows(profile: EditorProfile) {
-        val keyRows = LayoutCatalog.numbers
-        keyRows.forEachIndexed { index, specs ->
+        val expanded = profile.signed || profile.decimal || profile.phonePad || profile.dateTimePad
+        LayoutCatalog.numbers.dropLast(1).forEachIndexed { index, specs ->
             val row = addRow()
-            val last = index == keyRows.lastIndex
-            if (last && profile.signed) addNumberKey(row, "-")
-            if (last && profile.phonePad) {
-                addNumberKey(row, "*")
-                addNumberKey(row, "#")
-                addNumberKey(row, "+")
-            }
-            if (last && profile.dateTimePad) listOf("/", ":", "-", ".").forEach { addNumberKey(row, it) }
             specs.forEach { addNumberKey(row, it.text) }
-            if (last && profile.decimal) addNumberKey(row, profile.decimalSeparator)
-            if (last) {
-                addKey(row, deleteButton())
-                addKey(row, enterButton(profile))
+            if (expanded) {
+                when {
+                    profile.dateTimePad -> addNumberKey(row, listOf("/", ":", "-")[index])
+                    index == 0 -> addKey(row, deleteButton())
+                    index == 1 && profile.phonePad -> addNumberKey(row, "+")
+                    else -> addGap(row, 1f)
+                }
             }
         }
+        val bottom = addRow()
+        when {
+            profile.phonePad -> addNumberKey(bottom, "*")
+            profile.signed -> addNumberKey(bottom, "-")
+            expanded && !profile.dateTimePad -> addGap(bottom, 1f)
+            else -> addKey(bottom, deleteButton())
+        }
+        addNumberKey(bottom, "0")
+        if (expanded) {
+            when {
+                profile.phonePad -> addNumberKey(bottom, "#")
+                profile.dateTimePad -> addNumberKey(bottom, ".")
+                profile.decimal -> addNumberKey(bottom, profile.decimalSeparator)
+                else -> addGap(bottom, 1f)
+            }
+        }
+        addKey(bottom, enterButton(profile))
     }
 
     private fun addNumberKey(row: LinearLayout, value: String) {
         addKey(row, button(value, value, Kind.LETTER, 22f) { listener.onText(value) })
     }
 
-    private fun addBottomRow(layout: KeyboardLayout, profile: EditorProfile, symbols: Boolean) {
+    private fun addBottomRow(layout: KeyboardLayout, profile: EditorProfile, shift: ShiftState, symbols: Boolean) {
         val row = addRow()
         val toggle = if (symbols) R.string.ime_letters else R.string.ime_symbols
-        addKey(row, button(if (symbols) string(toggle) else "?123", string(toggle), Kind.CONTROL, 13f, listener::onToggleSymbols), 1.35f)
-        val language = button("◎", string(R.string.ime_languages), Kind.CONTROL, 21f, listener::onNextLanguage)
-        language.setOnLongClickListener {
-            pressFeedback()
-            listener.onShowLanguages()
-            true
+        addKey(row, button(if (symbols) "ABC" else "123", string(toggle), Kind.CONTROL, 14f, listener::onToggleSymbols), 1.35f)
+        if (symbols) {
+            val label = if (symbolsPage == 0) "#+=" else "?123"
+            addKey(row, button(label, string(R.string.ime_more_symbols), Kind.CONTROL, 14f) {
+                symbolsPage = 1 - symbolsPage
+                renderRows(layout, profile, shift, symbols)
+            })
+        } else {
+            val language = iconButton(R.drawable.ime_ic_globe, string(R.string.ime_next_language), Kind.CONTROL, listener::onNextLanguage)
+            language.setOnLongClickListener {
+                pressFeedback()
+                listener.onShowLanguages()
+                true
+            }
+            addLongClickDescription(language, R.string.ime_languages)
+            addKey(row, language)
         }
-        addLongClickDescription(language, R.string.ime_languages)
-        addKey(row, language)
 
         val pinyinMode = layout.isPinyin && profile.compositionAllowed && !symbols
         val comma = if (layout.languageTag.startsWith("ar") || layout.languageTag.startsWith("ur")) "،" else ","
@@ -269,7 +424,7 @@ class KeyboardView(
         addKey(row, button(punctuation, punctuation, Kind.CONTROL, 20f) { listener.onText(punctuation) }, 0.8f)
         addKey(
             row,
-            button(layout.languageName, string(R.string.ime_space, layout.languageName), Kind.LETTER, 14f, listener::onSpace),
+            button(string(R.string.ime_space_label), string(R.string.ime_space, layout.languageName), Kind.LETTER, 13f, listener::onSpace),
             4.6f,
         )
         addKey(row, button(".", ".", Kind.CONTROL, 20f) { listener.onText(".") }, 0.8f)
@@ -288,13 +443,39 @@ class KeyboardView(
         }
     }
 
-    private fun deleteButton() =
-        button("⌫", string(R.string.ime_delete), Kind.CONTROL, 21f, listener::onDelete)
+    @SuppressLint("ClickableViewAccessibility") // Button handles clicks, long clicks and accessibility.
+    private fun deleteButton(): Button {
+        val key = iconButton(R.drawable.ime_ic_backspace, string(R.string.ime_delete), Kind.CONTROL, listener::onDelete)
+        val repeat = object : Runnable {
+            override fun run() {
+                if (key.isPressed && key.isAttachedToWindow) {
+                    listener.onDelete()
+                    key.postDelayed(this, DELETE_REPEAT_MS)
+                }
+            }
+        }
+        key.setOnLongClickListener {
+            listener.onDelete()
+            if (key.isPressed) key.postDelayed(repeat, DELETE_REPEAT_MS)
+            true
+        }
+        key.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                key.removeCallbacks(repeat)
+            }
+            false
+        }
+        return key
+    }
 
     private fun enterButton(profile: EditorProfile): Button {
         val description = profile.actionLabel ?: string(profile.actionLabelResource)
-        val label = if (profile.action == null) "↵" else description
-        return button(label, description, Kind.ACCENT, if (profile.action == null) 21f else 12f, listener::onEnter)
+        if (profile.action == null) {
+            return iconButton(R.drawable.ime_ic_enter, description, Kind.ACCENT, listener::onEnter)
+        }
+        return button(description, description, Kind.ACCENT, 13f, listener::onEnter).apply {
+            setAutoSizeTextTypeUniformWithConfiguration(10, 13, 1, TypedValue.COMPLEX_UNIT_SP)
+        }
     }
 
     private fun addRow(): LinearLayout {
@@ -307,13 +488,17 @@ class KeyboardView(
         row.addView(key, LayoutParams(0, LayoutParams.MATCH_PARENT, weight).withMargins(2, 2))
     }
 
-    private fun button(label: String, description: String, kind: Kind, textSize: Float, action: () -> Unit): Button {
-        return Button(context).apply {
+    private fun addGap(row: LinearLayout, weight: Float) {
+        row.addView(View(context), LayoutParams(0, 1, weight))
+    }
+
+    private fun button(label: String, description: String, kind: Kind, textSize: Float, action: () -> Unit): KeyButton {
+        return KeyButton(context, skin.subtle).apply {
             isAllCaps = false
             gravity = Gravity.CENTER
             text = label
             contentDescription = description
-            typeface = if (kind == Kind.ACCENT || kind == Kind.CONTROL) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            typeface = if (kind == Kind.LETTER) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
             setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize)
             setTextColor(if (kind == Kind.ACCENT) skin.onAccent else skin.ink)
             setPadding(0, 0, 0, 0)
@@ -330,7 +515,7 @@ class KeyboardView(
             isHapticFeedbackEnabled = haptics
             isSoundEffectsEnabled = false
             setOnClickListener {
-                if (alternativesOpen && parent !== strip && kind != Kind.CANDIDATE) {
+                if (alternativesOpen && (parent as? View)?.parent === rows) {
                     alternativesOpen = false
                     renderStrip()
                 }
@@ -340,15 +525,28 @@ class KeyboardView(
         }
     }
 
+    private fun iconButton(icon: Int, description: String, kind: Kind, action: () -> Unit): KeyButton =
+        button("", description, kind, 16f, action).apply {
+            val tint = if (kind == Kind.ACCENT) skin.onAccent else skin.ink
+            glyph = tintedIcon(icon, tint, dp(21))
+        }
+
+    private fun tintedIcon(icon: Int, tint: Int, size: Int): Drawable? =
+        context.getDrawable(icon)?.mutate()?.apply {
+            setTint(tint)
+            setBounds(0, 0, size, size)
+        }
+
     private fun keyBackground(kind: Kind): RippleDrawable {
         val keyColor = when (kind) {
             Kind.LETTER -> skin.key
             Kind.CONTROL -> skin.control
-            Kind.CANDIDATE -> skin.strip
+            Kind.TOOLBAR -> skin.toolbar
+            Kind.HIGHLIGHT -> skin.highlight
             Kind.ACCENT -> skin.accent
         }
         val body = GradientDrawable().apply {
-            cornerRadius = dp(8).toFloat()
+            cornerRadius = dp(if (kind == Kind.TOOLBAR) 13 else 9).toFloat()
             setColor(keyColor)
         }
         return RippleDrawable(ColorStateList.valueOf(skin.press), body, null)
@@ -383,35 +581,69 @@ class KeyboardView(
         fun onShowLanguages()
         fun onSelectLanguage(id: String)
         fun onOpenSettings()
+        fun onManageLanguages() = onOpenSettings()
         fun onSwitchSystemKeyboard()
         fun onCandidate(candidate: String)
     }
 
-    private enum class Kind { LETTER, CONTROL, CANDIDATE, ACCENT }
+    private inner class KeyButton(context: Context, hintColor: Int) : Button(context) {
+        var glyph: Drawable? = null
+        var hintGlyph: String? = null
+        private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = hintColor
+            textAlign = Paint.Align.RIGHT
+            textSize = dp(10).toFloat()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            glyph?.let { icon ->
+                canvas.save()
+                canvas.translate((width - icon.bounds.width()) / 2f, (height - icon.bounds.height()) / 2f)
+                icon.draw(canvas)
+                canvas.restore()
+            }
+            hintGlyph?.let { hint ->
+                canvas.drawText(hint, width - dp(4).toFloat(), dp(2) - hintPaint.ascent(), hintPaint)
+            }
+        }
+    }
+
+    private enum class Kind { LETTER, CONTROL, TOOLBAR, HIGHLIGHT, ACCENT }
 
     private data class Skin(
         val base: Int,
         val key: Int,
         val control: Int,
-        val strip: Int,
+        val toolbar: Int,
         val ink: Int,
+        val subtle: Int,
         val accent: Int,
         val onAccent: Int,
+        val highlight: Int,
         val press: Int,
     ) {
         companion object {
             val light = Skin(
-                0xFFE2EBE9.toInt(), 0xFFFFFFFF.toInt(), 0xFFC9DBD7.toInt(), 0xFFCFDFDB.toInt(),
-                0xFF152925.toInt(), 0xFF006A60.toInt(), 0xFFFFFFFF.toInt(), 0x33286354,
+                0xFFE8EFED.toInt(), 0xFFFFFFFF.toInt(), 0xFFD5E3DF.toInt(), 0xFFEDF5F2.toInt(),
+                0xFF142B27.toInt(), 0xFF496861.toInt(), 0xFF075E50.toInt(), 0xFFFFFFFF.toInt(),
+                0xFFC7EBDC.toInt(), 0x33408273,
             )
             val dark = Skin(
-                0xFF132521.toInt(), 0xFF263B35.toInt(), 0xFF345049.toInt(), 0xFF27443D.toInt(),
-                0xFFF1FAF6.toInt(), 0xFF86E7C8.toInt(), 0xFF062C23.toInt(), 0x4497E4CC,
+                0xFF111B19.toInt(), 0xFF243632.toInt(), 0xFF304943.toInt(), 0xFF1A2926.toInt(),
+                0xFFF1FAF6.toInt(), 0xFFA9C9BE.toInt(), 0xFF8AE1C3.toInt(), 0xFF08372B.toInt(),
+                0xFF355E51.toInt(), 0x4497E4CC,
             )
         }
     }
 
     private companion object {
+        const val DELETE_REPEAT_MS = 65L
+        val EXTRA_SYMBOLS = listOf(
+            listOf("~", "`", "|", "•", "√", "π", "÷", "×", "¶", "§"),
+            listOf("£", "¢", "€", "¥", "₹", "^", "°", "=", "{", "}"),
+            listOf("\\", "%", "_", "[", "]", "<", ">", "©", "®"),
+        ).map { row -> row.map { KeySpec(it) } }
         val COMBINING_MARKS = setOf(
             Character.NON_SPACING_MARK.toInt(),
             Character.COMBINING_SPACING_MARK.toInt(),

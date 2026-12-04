@@ -1,6 +1,7 @@
 package io.github.thameralgeria.ultrakeyboard.settings
 
 import android.content.Context
+import android.content.SharedPreferences
 import io.github.thameralgeria.ultrakeyboard.keyboard.LayoutCatalog
 
 /** Stores keyboard configuration. Text from the active editor is never written here. */
@@ -26,6 +27,14 @@ class KeyboardPreferences(context: Context) {
 
     fun setCurrentId(id: String) {
         if (id in enabledIds()) preferences.edit().putString(CURRENT, id).apply()
+    }
+
+    internal fun observe(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    internal fun stopObserving(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        preferences.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
     internal fun setEnabled(id: String, enabled: Boolean): Boolean {

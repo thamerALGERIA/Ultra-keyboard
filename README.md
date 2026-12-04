@@ -19,7 +19,9 @@ Ultra-keyboard is an open-source Android keyboard for Android 8.0 (API 26) and n
 | Indonesian | QWERTY, QWERTZ |
 | Urdu | Urdu Phonetic |
 
-Open **Ultra-keyboard** after installing it. Enable the keyboard in Android settings, choose it as the active keyboard, then use the test field. The **Languages and layouts** screen lets you enable and reorder the layouts you want. Tap the language key to cycle through them, or hold it to pick a layout directly. Hold a letter for its alternatives, where available.
+Open **Ultra-keyboard** after installing it and follow the two setup steps to enable and select the keyboard. The test editor shows which layout is active. Open **Languages and layouts** to preview, enable, and reorder the layouts you want.
+
+While typing, tap the layout name above the keys to choose a layout, or tap the globe on the bottom row to switch to the next enabled layout. Hold a letter to see its alternatives and hold Backspace to clear text continuously. The symbols key opens the number and punctuation page, which includes a second page for additional symbols.
 
 For Simplified Chinese, type full Pinyin syllables and tap a candidate or press Space to select the first one. The bundled dictionary supports everyday phrases and does not learn from what you type.
 

@@ -27,9 +27,14 @@ Project LatinIME Arabic layouts. Copyright 2011, 2012, The Android Open Source
 Project. Licensed under Apache License, Version 2.0. See Apache-2.0.txt.
 https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/refs/heads/master/java/res/xml/
 
+The Urdu phonetic Z key uses the standard correspondence documented by the
+Center for Language Engineering at UET Lahore.
+https://www.cle.org.pk/Downloads/localization/keyboards/CLE%20keybord%20v1.2.pdf
+
 Keyman Bengali - INSCRIPT Basic
-Ultra-keyboard adapted key assignments from the Keyman source and reorganized
-several keys for phone screens. Source revision c5b9af9e465cb116a9793caa2d773e3cb5e73e0d.
+Ultra-keyboard adapted key assignments from the Keyman source and moved Bengali
+numerals and some conjunct shortcuts to long-press options for phone screens.
+Source revision c5b9af9e465cb116a9793caa2d773e3cb5e73e0d.
 https://github.com/keymanapp/keyboards/tree/c5b9af9e465cb116a9793caa2d773e3cb5e73e0d/release/basic/basic_kbdinbe2
 
 The MIT License (MIT)

@@ -13,6 +13,7 @@ internal data class EditorProfile(
     val decimalSeparator: String,
     val sensitive: Boolean,
     val compositionAllowed: Boolean,
+    val capitalizationModes: Int,
     val action: Int?,
     val actionLabel: String?,
     val lineBreakAllowed: Boolean,
@@ -50,6 +51,7 @@ internal data class EditorProfile(
                 it in EditorInfo.IME_ACTION_GO..EditorInfo.IME_ACTION_PREVIOUS
             }
             val isDateTime = fieldClass == InputType.TYPE_CLASS_DATETIME
+            val acceptsComposedText = isText && !isSensitive && variation !in DIRECT_TEXT_VARIATIONS
             return EditorProfile(
                 numberPad = isNumber || isPhone || isDateTime,
                 phonePad = isPhone,
@@ -58,12 +60,16 @@ internal data class EditorProfile(
                 decimal = isNumber && inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0,
                 decimalSeparator = decimalSeparator,
                 sensitive = isSensitive,
-                compositionAllowed = isText && !isSensitive && variation !in DIRECT_TEXT_VARIATIONS,
+                compositionAllowed = acceptsComposedText,
+                capitalizationModes = if (acceptsComposedText) inputType and CAPITALIZATION_FLAGS else 0,
                 action = action,
                 actionLabel = actionLabel.takeIf { action != null && customAction != null },
                 lineBreakAllowed = isText && inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0,
             )
         }
+
+        private const val CAPITALIZATION_FLAGS = InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+            InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
 
         private val PASSWORD_VARIATIONS = setOf(
             InputType.TYPE_TEXT_VARIATION_PASSWORD,

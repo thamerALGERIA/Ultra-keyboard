@@ -20,4 +20,9 @@
     <string name="ime_done">تم</string>
     <string name="ime_candidate">إدراج %1$s</string>
     <string name="ime_key_alternatives">عرض البدائل</string>
+    <string name="ime_layout_picker">اختيار التخطيط، %1$s</string>
+    <string name="ime_manage_layouts">إدارة التخطيطات</string>
+    <string name="ime_next_language">التخطيط التالي</string>
+    <string name="ime_more_symbols">المزيد من الرموز</string>
+    <string name="ime_space_label">مسافة</string>
 </resources>

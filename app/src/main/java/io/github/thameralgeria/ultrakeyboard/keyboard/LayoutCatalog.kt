@@ -2,6 +2,8 @@ package io.github.thameralgeria.ultrakeyboard.keyboard
 
 import java.util.Locale
 
+private const val QUICK_DIGITS = "1234567890"
+
 // Adapts key orders from AnySoftKeyboard. See assets/licenses/layouts.txt for provenance.
 object LayoutCatalog {
     val defaultIds: Set<String> = setOf("en-qwerty", "ar-standard")
@@ -28,7 +30,7 @@ object LayoutCatalog {
     )
 
     val symbols: List<List<KeySpec>> = listOf(
-        "1234567890".map { KeySpec(it.toString()) },
+        QUICK_DIGITS.map { KeySpec(it.toString()) },
         listOf(
             KeySpec("@"), KeySpec("#"), KeySpec("\$", listOf("€", "£", "¥", "₹", "₨", "৳")),
             KeySpec("%", listOf("٪", "‰")), KeySpec("&"), KeySpec("-", listOf("–", "—", "_")),
@@ -46,6 +48,43 @@ object LayoutCatalog {
     val numbers: List<List<KeySpec>> = listOf("123", "456", "789", "0").map { row ->
         row.map { KeySpec(it.toString()) }
     }
+
+    fun symbolsFor(layout: KeyboardLayout): List<List<KeySpec>> {
+        val localizedDigits = when (layout.languageTag) {
+            "ar" -> "٠١٢٣٤٥٦٧٨٩"
+            "ur" -> "۰۱۲۳۴۵۶۷۸۹"
+            "hi" -> "०१२३४५६७८९"
+            "bn" -> "০১২৩৪৫৬৭৮৯"
+            else -> null
+        }
+        val punctuation = localizedPunctuation(layout.languageTag)
+        if (localizedDigits == null && punctuation.isEmpty()) return symbols
+
+        return symbols.map { row ->
+            row.map { key ->
+                val digit = key.text.singleOrNull()?.digitToIntOrNull()
+                val nativeDigit = digit?.let { localizedDigits?.get(it)?.toString() }
+                val localizedOptions = listOfNotNull(nativeDigit) + punctuation[key.text].orEmpty()
+                if (localizedOptions.isEmpty()) key else
+                    key.copy(alternatives = (localizedOptions + key.alternatives).distinct())
+            }
+        }
+    }
+}
+
+private fun localizedPunctuation(languageTag: String): Map<String, List<String>> = when (languageTag) {
+    "ar" -> mapOf(
+        "," to listOf("،", "٬"), "." to listOf("٫"), "?" to listOf("؟"),
+    )
+    "ur" -> mapOf(
+        "," to listOf("،", "٬"), "." to listOf("۔", "٫"), "?" to listOf("؟"),
+    )
+    "hi", "bn" -> mapOf("." to listOf("।", "॥"))
+    "zh-Hans" -> mapOf(
+        "," to listOf("，", "、"), "." to listOf("。"), "!" to listOf("！"), "?" to listOf("？"),
+        ":" to listOf("："), ";" to listOf("；"), "(" to listOf("（", "【"), ")" to listOf("）", "】"),
+    )
+    else -> emptyMap()
 }
 
 private enum class LatinArrangement(val title: String, val letterRows: List<String>) {
@@ -73,11 +112,12 @@ private fun latinLayout(
         id = if (pinyin) "zh-pinyin" else "$languageTag-${arrangement.name.lowercase(Locale.ROOT)}",
         languageName = languageName,
         optionName = if (pinyin) "拼音 · Pinyin" else arrangement.title,
-        rows = rows.map { row ->
-            row.map { letter ->
+        rows = rows.mapIndexed { rowIndex, row ->
+            row.mapIndexed { column, letter ->
+                val digit = QUICK_DIGITS.getOrNull(column).takeIf { rowIndex == 0 }
                 KeySpec(
                     text = letter.toString(),
-                    alternatives = alternatives[letter].orEmpty().map(Char::toString),
+                    alternatives = (alternatives[letter].orEmpty() + digit?.toString().orEmpty()).map(Char::toString),
                     shiftedText = when (letter) {
                         '\'' -> "\""
                         ',' -> "<"

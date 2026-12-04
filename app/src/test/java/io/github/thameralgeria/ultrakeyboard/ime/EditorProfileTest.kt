@@ -41,6 +41,23 @@ class EditorProfileTest {
     }
 
     @Test
+    fun capitalizationFlagsApplyOnlyToEligibleTextFields() {
+        val capModes = InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        val text = EditorProfile.from(InputType.TYPE_CLASS_TEXT or capModes, 0)
+        val url = EditorProfile.from(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or capModes, 0)
+        val password = EditorProfile.from(
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or capModes,
+            0,
+        )
+
+        assertEquals(capModes, text.capitalizationModes)
+        assertEquals(0, url.capitalizationModes)
+        assertFalse(url.compositionAllowed)
+        assertEquals(0, password.capitalizationModes)
+        assertFalse(password.compositionAllowed)
+    }
+
+    @Test
     fun defaultActionAndCustomActionArePreserved() {
         val search = EditorProfile.from(InputType.TYPE_CLASS_TEXT, EditorInfo.IME_ACTION_SEARCH)
         val custom = EditorProfile.from(InputType.TYPE_CLASS_TEXT, EditorInfo.IME_ACTION_DONE, 47, "Find")

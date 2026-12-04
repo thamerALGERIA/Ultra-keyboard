@@ -20,4 +20,9 @@
     <string name="ime_done">Terminé</string>
     <string name="ime_candidate">Insérer %1$s</string>
     <string name="ime_key_alternatives">Afficher les variantes</string>
+    <string name="ime_layout_picker">Choisir une disposition, %1$s</string>
+    <string name="ime_manage_layouts">Gérer les dispositions</string>
+    <string name="ime_next_language">Disposition suivante</string>
+    <string name="ime_more_symbols">Plus de symboles</string>
+    <string name="ime_space_label">espace</string>
 </resources>

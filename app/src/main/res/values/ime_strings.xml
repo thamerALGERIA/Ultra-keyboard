@@ -21,4 +21,10 @@
     <string name="ime_done">Done</string>
     <string name="ime_candidate">Insert %1$s</string>
     <string name="ime_key_alternatives">Show alternatives</string>
+    <string name="ime_layout_title" translatable="false">%1$s · %2$s</string>
+    <string name="ime_layout_picker">Choose layout, %1$s</string>
+    <string name="ime_manage_layouts">Manage layouts</string>
+    <string name="ime_next_language">Next layout</string>
+    <string name="ime_more_symbols">More symbols</string>
+    <string name="ime_space_label">space</string>
 </resources>

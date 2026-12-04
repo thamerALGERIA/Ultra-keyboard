@@ -6,15 +6,17 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import io.github.thameralgeria.ultrakeyboard.keyboard.LayoutCatalog
 import io.github.thameralgeria.ultrakeyboard.pinyin.PinyinEngine
 import io.github.thameralgeria.ultrakeyboard.settings.KeyboardPreferences
 import io.github.thameralgeria.ultrakeyboard.settings.SettingsActivity
-import io.github.thameralgeria.ultrakeyboard.keyboard.LayoutCatalog
+import java.io.IOException
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -25,8 +27,7 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
     private var keyboard: KeyboardView? = null
     private var profile = EditorProfile.from(0, 0)
     private var layout = LayoutCatalog.layouts.first()
-    private var shift = ShiftState.OFF
-    private var lastShiftAt = 0L
+    private val shift = ShiftController()
     private var symbols = false
     private var activeEditor = false
     private var selectionStart = -1
@@ -79,7 +80,13 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        render()
+        activeEditor = true
+        if (selectedLayout().id != layout.id) {
+            resetKeyboardState()
+        } else {
+            updateAutomaticShift(activeConnection())
+            render()
+        }
     }
 
     override fun onUpdateSelection(
@@ -93,19 +100,23 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         selectionStart = newSelStart
         selectionEnd = newSelEnd
-        if (composing.isEmpty()) return
-        val hasSpan = candidatesStart >= 0 && candidatesEnd >= 0
-        val cursorLeftSpan = hasSpan && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)
-        if (cursorLeftSpan || (!hasSpan && composingSpanReported) || newSelStart != newSelEnd) {
-            currentInputConnection?.finishComposingText()
-            clearEditorSession()
-        } else {
-            composingSpanReported = hasSpan
+        if (composing.isNotEmpty()) {
+            val hasSpan = candidatesStart >= 0 && candidatesEnd >= 0
+            val cursorLeftSpan = hasSpan && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)
+            if (cursorLeftSpan || (!hasSpan && composingSpanReported) || newSelStart != newSelEnd) {
+                activeConnection()?.finishComposingText()
+                clearEditorSession()
+            } else {
+                composingSpanReported = hasSpan
+            }
+        }
+        if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
+            refreshShift(activeConnection())
         }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        if (composing.isNotEmpty()) currentInputConnection?.finishComposingText()
+        activeEditor = false
         clearEditorSession()
         super.onFinishInputView(finishingInput)
     }
@@ -117,6 +128,7 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onDestroy() {
+        activeEditor = false
         candidateTask?.cancel(true)
         candidateWorker.shutdownNow()
         handler.removeCallbacksAndMessages(null)
@@ -133,20 +145,24 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
             pinyinText && (text != "'" || composing.isNotEmpty())
         ) {
             if (composing.length >= MAX_COMPOSING_LENGTH) finishComposition(connection)
-            updateComposition(connection, composing + text)
-        } else {
-            if (composing.isNotEmpty() && lookupPending) {
-                commitAfterLookup = PinyinCommit.KEEP_RAW
+            if (updateComposition(connection, composing + text)) {
+                refreshShift(connection, consumed = true)
+                return
+            }
+            finishComposition(connection)
+        } else if (composing.isNotEmpty()) {
+            if (lookupPending) {
+                commitAfterLookup = PinyinCommit.BEFORE_LITERAL
                 deferredKeys.addLast { onText(text) }
                 return
             }
-            if (composing.isNotEmpty()) commitPinyin(connection, PinyinCommit.KEEP_RAW)
-            connection.commitText(text, 1)
-            collapseKnownSelection()
+            commitPinyin(connection, PinyinCommit.BEFORE_LITERAL)
         }
-        if (shift == ShiftState.ON) {
-            shift = ShiftState.OFF
-            render()
+        if (connection.commitText(text, 1)) {
+            collapseKnownSelection()
+            refreshShift(connection, consumed = true)
+        } else {
+            shift.clearTapSequence()
         }
     }
 
@@ -155,28 +171,31 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
         val connection = activeConnection() ?: return
         if (composing.isNotEmpty()) {
             if (lookupPending) {
-                commitAfterLookup = PinyinCommit.SPACE_AFTER_RAW
+                commitAfterLookup = PinyinCommit.SPACE
                 return
             }
-            commitPinyin(connection, PinyinCommit.SPACE_AFTER_RAW)
+            commitPinyin(connection, PinyinCommit.SPACE)
         } else {
-            connection.commitText(" ", 1)
+            insertSpace(connection)
         }
         collapseKnownSelection()
+        shift.clearTapSequence()
+        refreshShift(connection)
     }
 
     override fun onDelete() {
         if (deferKey(::onDelete)) return
         val connection = activeConnection() ?: return
+        shift.clearTapSequence()
         if (composing.isNotEmpty()) {
-            updateComposition(connection, composing.dropLast(1))
-            return
+            if (updateComposition(connection, composing.dropLast(1))) return
+            finishComposition(connection)
         }
 
-        if (selectionStart >= 0 && selectionEnd >= 0 && selectionStart != selectionEnd &&
-            connection.commitText("", 1)
-        ) {
+        if (selectionStart >= 0 && selectionEnd >= 0 && selectionStart != selectionEnd) {
+            if (!connection.commitText("", 1)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             collapseKnownSelection()
+            refreshShift(connection)
             return
         }
 
@@ -187,25 +206,29 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
                 iterator.setText(before)
                 val end = iterator.last()
                 val previous = iterator.previous()
-                if (previous != BreakIterator.DONE &&
+                val completeBoundary = previous > 0 || (previous == 0 &&
+                    before.length < MAX_DELETION_CONTEXT && !Character.isLowSurrogate(before[0]))
+                if (completeBoundary &&
                     connection.deleteSurroundingText(end - previous, 0)
-                ) return
+                ) {
+                    refreshShift(connection)
+                    return
+                }
             }
         }
         if (!connection.deleteSurroundingTextInCodePoints(1, 0)) {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         }
+        refreshShift(connection)
     }
 
     override fun onEnter() {
         if (deferKey(::onEnter)) return
         val connection = activeConnection() ?: return
-        if (composing.isNotEmpty() && lookupPending) {
-            commitAfterLookup = PinyinCommit.KEEP_RAW
-            deferredKeys.addLast(::onEnter)
-            return
-        }
-        if (composing.isNotEmpty()) commitPinyin(connection, PinyinCommit.KEEP_RAW)
+        val wasComposing = composing.isNotEmpty()
+        finishComposition(connection)
+        shift.clearTapSequence()
+        if (wasComposing && profile.action == null) return
         val action = profile.action
         if (action != null && connection.performEditorAction(action)) return
         if (profile.lineBreakAllowed) {
@@ -213,16 +236,12 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
         } else {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
+        collapseKnownSelection()
+        refreshShift(connection)
     }
 
     override fun onShift() {
-        val now = SystemClock.elapsedRealtime()
-        shift = when {
-            shift == ShiftState.ON && now - lastShiftAt <= DOUBLE_TAP_INTERVAL_MS -> ShiftState.LOCKED
-            shift != ShiftState.OFF -> ShiftState.OFF
-            else -> ShiftState.ON
-        }
-        lastShiftAt = now
+        shift.tap(SystemClock.elapsedRealtime())
         render()
     }
 
@@ -230,11 +249,13 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
         if (deferKey(::onToggleSymbols)) return
         activeConnection()?.let(::finishComposition)
         symbols = !symbols
-        shift = ShiftState.OFF
+        shift.clearTapSequence()
+        updateAutomaticShift(activeConnection())
         render()
     }
 
     override fun onNextLanguage() {
+        if (deferKey(::onNextLanguage)) return
         val available = enabledLayouts()
         if (available.size <= 1) {
             onShowLanguages()
@@ -250,25 +271,40 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
 
     override fun onSelectLanguage(id: String) {
         if (deferKey { onSelectLanguage(id) }) return
+        if (enabledLayouts().none { it.id == id }) return
         activeConnection()?.let(::finishComposition)
         preferences.setCurrentId(id)
         resetKeyboardState()
     }
 
     override fun onOpenSettings() {
+        finishEditorInteraction()
         startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    override fun onManageLanguages() {
+        finishEditorInteraction()
+        startActivity(
+            Intent(this, SettingsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(SettingsActivity.OPEN_LAYOUTS, true),
+        )
+    }
+
     override fun onSwitchSystemKeyboard() {
+        finishEditorInteraction()
         getSystemService(InputMethodManager::class.java).showInputMethodPicker()
     }
 
     override fun onCandidate(candidate: String) {
         val connection = activeConnection() ?: return
         if (composing.isEmpty() || candidate !in candidates) return
-        connection.commitText(candidate, 1)
-        clearComposition()
-        collapseKnownSelection()
+        if (connection.commitText(candidate, 1)) {
+            clearComposition()
+            collapseKnownSelection()
+        } else {
+            finishComposition(connection)
+        }
     }
 
     private fun activeConnection(): InputConnection? {
@@ -276,12 +312,16 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun resetKeyboardState() {
-        val enabled = enabledLayouts()
-        val current = preferences.currentId()
-        layout = enabled.firstOrNull { it.id == current } ?: enabled.first()
-        shift = ShiftState.OFF
+        layout = selectedLayout()
+        shift.reset()
         symbols = false
+        updateAutomaticShift(activeConnection())
         render()
+    }
+
+    private fun selectedLayout() = enabledLayouts().let { enabled ->
+        val current = preferences.currentId()
+        enabled.firstOrNull { it.id == current } ?: enabled.first()
     }
 
     private fun enabledLayouts() = preferences.enabledIds().mapNotNull { id ->
@@ -292,7 +332,7 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
         keyboard?.showKeyboard(
             layout = layout,
             profile = profile,
-            shift = shift,
+            shift = shift.state,
             symbols = symbols,
             themeMode = preferences.themeMode(),
             haptics = preferences.hapticsEnabled(),
@@ -301,42 +341,46 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
         )
     }
 
-    private fun updateComposition(connection: InputConnection, text: String) {
-        if (!connection.setComposingText(text, 1)) {
-            if (text.length > composing.length) connection.commitText(text.takeLast(1), 1)
-            clearComposition()
-            return
-        }
+    private fun updateComposition(connection: InputConnection, text: String): Boolean {
+        if (!connection.setComposingText(text, 1)) return false
         composing = text
         collapseKnownSelection()
         invalidateCandidates()
         if (text.isEmpty()) {
             connection.finishComposingText()
-            return
+            composingSpanReported = false
+            return true
         }
         val generation = candidateGeneration
         lookupPending = true
         candidateTask = candidateWorker.submit {
             val completed = try {
                 pinyinEngine.candidates(text)
-            } catch (_: java.io.IOException) {
+            } catch (_: IOException) {
                 emptyList()
             }
             handler.post {
                 if (activeEditor && generation == candidateGeneration && text == composing) {
                     lookupPending = false
                     candidates = completed
-                    keyboard?.showCandidates(candidates)
-                    commitAfterLookup?.let(::completeDeferredCommit)
+                    val pending = commitAfterLookup
+                    if (pending == null) keyboard?.showCandidates(candidates)
+                    else completeDeferredCommit(pending)
                 }
             }
         }
+        return true
     }
 
     private fun finishComposition(connection: InputConnection) {
         if (composing.isEmpty()) return
         connection.finishComposingText()
         clearComposition()
+    }
+
+    private fun finishEditorInteraction() {
+        activeConnection()?.let(::finishComposition)
+        deferredKeys.clear()
     }
 
     private fun clearComposition() {
@@ -369,10 +413,13 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun commitPinyin(connection: InputConnection, mode: PinyinCommit) {
-        val raw = if (mode == PinyinCommit.SPACE_AFTER_RAW) "$composing " else composing
-        connection.commitText(candidates.firstOrNull() ?: raw, 1)
-        collapseKnownSelection()
-        clearComposition()
+        val candidate = candidates.firstOrNull()
+        if (candidate != null && connection.commitText(candidate, 1)) {
+            clearComposition()
+        } else {
+            finishComposition(connection)
+            if (mode == PinyinCommit.SPACE) insertSpace(connection)
+        }
     }
 
     private fun completeDeferredCommit(mode: PinyinCommit) {
@@ -382,9 +429,30 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
             return
         }
         commitPinyin(connection, mode)
+        collapseKnownSelection()
+        shift.clearTapSequence()
         while (commitAfterLookup == null && deferredKeys.isNotEmpty()) {
             deferredKeys.removeFirst().invoke()
         }
+    }
+
+    private fun insertSpace(connection: InputConnection) {
+        if (!connection.commitText(" ", 1)) sendDownUpKeyEvents(KeyEvent.KEYCODE_SPACE)
+    }
+
+    private fun refreshShift(connection: InputConnection?, consumed: Boolean = false) {
+        val previous = shift.state
+        if (consumed) shift.consume()
+        updateAutomaticShift(connection)
+        if (shift.state != previous) render()
+    }
+
+    private fun updateAutomaticShift(connection: InputConnection?) {
+        val modes = profile.capitalizationModes
+        shift.automatic = connection != null && modes != 0 && !symbols && !layout.isPinyin &&
+            layout.rows.any { row -> row.any { key -> key.text.any { it.isLowerCase() || it.isUpperCase() } } } &&
+            (modes and InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS != 0 ||
+                connection.getCursorCapsMode(modes) and modes != 0)
     }
 
     private fun collapseKnownSelection() {
@@ -397,11 +465,53 @@ class UltraInputMethodService : InputMethodService(), KeyboardView.Listener {
 
     private companion object {
         const val MAX_COMPOSING_LENGTH = 32
-        const val MAX_DELETION_CONTEXT = 64
-        const val DOUBLE_TAP_INTERVAL_MS = 350L
+        const val MAX_DELETION_CONTEXT = 128
     }
 
-    private enum class PinyinCommit { KEEP_RAW, SPACE_AFTER_RAW }
+    private enum class PinyinCommit { SPACE, BEFORE_LITERAL }
 }
 
 internal enum class ShiftState { OFF, ON, LOCKED }
+
+internal class ShiftController {
+    var automatic = false
+    private var manual: ShiftState? = null
+    private var lastTap: Long? = null
+
+    val state: ShiftState
+        get() = manual ?: if (automatic) ShiftState.ON else ShiftState.OFF
+
+    fun tap(now: Long) {
+        if (state == ShiftState.LOCKED) {
+            manual = ShiftState.OFF
+            clearTapSequence()
+            return
+        }
+        val previousTap = lastTap
+        manual = when {
+            previousTap != null && now - previousTap in 0..DOUBLE_TAP_INTERVAL_MS -> ShiftState.LOCKED
+            state == ShiftState.OFF -> ShiftState.ON
+            else -> ShiftState.OFF
+        }
+        lastTap = if (manual == ShiftState.LOCKED) null else now
+    }
+
+    fun consume() {
+        if (manual != ShiftState.LOCKED) manual = null
+        clearTapSequence()
+    }
+
+    fun clearTapSequence() {
+        lastTap = null
+    }
+
+    fun reset() {
+        automatic = false
+        manual = null
+        clearTapSequence()
+    }
+
+    private companion object {
+        const val DOUBLE_TAP_INTERVAL_MS = 350L
+    }
+}

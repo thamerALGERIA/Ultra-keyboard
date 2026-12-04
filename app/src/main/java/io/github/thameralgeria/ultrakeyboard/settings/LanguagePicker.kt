@@ -2,13 +2,15 @@ package io.github.thameralgeria.ultrakeyboard.settings
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.os.Build
 import android.text.Editable
 import android.text.InputType
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -26,136 +28,210 @@ internal class LanguagePicker(
 ) {
     private val layoutsById = LayoutCatalog.layouts.associateBy { it.id }
     private val entries = LayoutCatalog.layouts.map { layout -> layout to searchableText(layout) }
-    private val enabledSection = style.vertical()
-    private val catalog = style.vertical()
+    private val content = style.vertical()
+    private lateinit var tabs: LinearLayout
+    private var catalogTab = false
+    private var search: EditText? = null
     private var query = ""
 
-    fun addTo(body: LinearLayout, back: () -> Unit) {
-        body.addView(style.button(context.getString(R.string.settings_back), action = back))
-        body.addView(
-            style.label(context.getString(R.string.settings_language_title), 29f, bold = true).apply {
-                if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-            },
-            fullWidth(top = 15),
-        )
-        body.addView(
-            style.label(context.getString(R.string.settings_language_detail), 15f, style.muted),
-            fullWidth(top = 6),
-        )
-
-        val search = EditText(context).apply {
-            hint = context.getString(R.string.settings_search)
-            setTextColor(style.text)
-            setHintTextColor(style.muted)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            setSingleLine(true)
-            minHeight = style.dp(52)
-            background = style.shape(style.field, radius = 15, stroke = style.outline)
-            setPaddingRelative(style.dp(15), style.dp(7), style.dp(15), style.dp(7))
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-
-                override fun afterTextChanged(text: Editable?) {
-                    query = normalize(text.toString().trim())
-                    enabledSection.visibility = if (query.isEmpty()) View.VISIBLE else View.GONE
-                    renderCatalog()
-                }
-            })
-        }
-        body.addView(search, fullWidth(top = 16))
-        body.addView(enabledSection, fullWidth(top = 22))
-        body.addView(catalog, fullWidth(top = 22))
-        renderEnabled()
-        renderCatalog()
+    fun addTo(body: LinearLayout) {
+        body.addView(style.heading(context.getString(R.string.settings_language_title), 29f), style.block(top = 9))
+        tabs = style.horizontal()
+        body.addView(tabs, style.block(top = 13))
+        body.addView(content, style.block(top = 13))
+        selectTab(showCatalog = false)
     }
 
+    private fun selectTab(showCatalog: Boolean) {
+        if (!showCatalog) {
+            search?.takeIf { it.hasFocus() }?.let { editor ->
+                context.getSystemService(InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(editor.windowToken, 0)
+                editor.clearFocus()
+            }
+        }
+        catalogTab = showCatalog
+        renderTabs()
+        content.removeAllViews()
+        if (showCatalog) addCatalog() else {
+            search = null
+            renderEnabled()
+        }
+    }
+
+    private fun renderTabs() {
+        tabs.removeAllViews()
+        val activeCount = preferences.enabledIds().size
+        val enabled = context.getString(R.string.settings_tab_enabled, activeCount)
+        val available = context.getString(R.string.settings_tab_all, LayoutCatalog.layouts.size)
+        tabs.addView(tab(enabled, selected = !catalogTab, showCatalog = false), LinearLayout.LayoutParams(0, WRAP, 1f))
+        tabs.addView(tab(available, selected = catalogTab, showCatalog = true), LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+            marginStart = style.dp(7)
+        })
+    }
+
+    private fun tab(label: String, selected: Boolean, showCatalog: Boolean): Button =
+        style.button(label, filled = selected) {
+            if (catalogTab != showCatalog) selectTab(showCatalog)
+        }.apply { isSelected = selected }
+
     private fun renderEnabled() {
-        enabledSection.removeAllViews()
-        enabledSection.addView(
-            style.label(context.getString(R.string.settings_enabled_heading), 19f, bold = true).apply {
-                if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-            },
-        )
-        val list = style.card()
+        content.removeAllViews()
+        val current = preferences.currentId()
         val enabled = preferences.enabledIds().mapNotNull(layoutsById::get)
+        layoutsById[current]?.let { content.addView(preview(it), style.block()) }
+        val list = style.card()
+        list.addView(
+            style.heading(context.getString(R.string.settings_enabled_heading), 18f),
+            style.block(),
+        )
         enabled.forEachIndexed { index, layout ->
             if (index > 0) list.addView(style.divider())
             val name = displayName(layout)
-            val row = style.horizontal().apply {
-                minimumHeight = style.dp(56)
-                addView(style.label(name, 16f), LinearLayout.LayoutParams(0, WRAP, 1f))
+            val active = layout.id == current
+            val choice = style.button(name, filled = active, quiet = !active) {
+                if (!active) {
+                    preferences.setCurrentId(layout.id)
+                    renderEnabled()
+                }
+            }.apply {
+                isSelected = active
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                contentDescription = context.getString(
+                    if (active) R.string.settings_active_layout else R.string.settings_use_layout,
+                    name,
+                )
+                setPaddingRelative(style.dp(8), style.dp(6), style.dp(6), style.dp(6))
             }
+            val row = style.horizontal()
+            row.addView(choice, LinearLayout.LayoutParams(0, WRAP, 1f))
             row.addView(
                 reorderButton("↑", R.string.settings_move_up, name, index > 0) {
                     preferences.moveEnabled(layout.id, -1)
                     renderEnabled()
                 },
-                LinearLayout.LayoutParams(style.dp(48), WRAP).apply { marginStart = style.dp(5) },
+                LinearLayout.LayoutParams(style.dp(48), WRAP).apply { marginStart = style.dp(3) },
             )
             row.addView(
                 reorderButton("↓", R.string.settings_move_down, name, index < enabled.lastIndex) {
                     preferences.moveEnabled(layout.id, 1)
                     renderEnabled()
                 },
-                LinearLayout.LayoutParams(style.dp(48), WRAP).apply { marginStart = style.dp(5) },
+                LinearLayout.LayoutParams(style.dp(48), WRAP).apply { marginStart = style.dp(3) },
             )
-            list.addView(row, fullWidth())
+            list.addView(row, style.block(top = if (index == 0) 8 else 2))
         }
-        enabledSection.addView(list, fullWidth(top = 8))
+        content.addView(list, style.block(top = 11))
     }
 
-    private fun renderCatalog() {
-        catalog.removeAllViews()
-        val visible = entries
-            .filter { (_, text) -> query.isEmpty() || query.split(' ').all { it in text } }
+    private fun preview(layout: KeyboardLayout): View = style.card(featured = true).apply {
+        addView(
+            style.label(context.getString(R.string.settings_preview_caption), 13f, style.mint, true),
+            style.block(),
+        )
+        addView(style.heading(displayName(layout), 22f, style.heroText), style.block(top = 4))
+        val keyboard = style.vertical().apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        for (keys in layout.rows) {
+            val line = style.horizontal().apply { gravity = Gravity.CENTER }
+            for (key in keys) {
+                val keyLabel = style.label(previewText(key.text), 13f, style.heroText).apply {
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    background = style.shape(style.heroField, 5)
+                }
+                line.addView(keyLabel, LinearLayout.LayoutParams(0, style.dp(24), 1f).apply {
+                    marginEnd = style.dp(2)
+                    marginStart = style.dp(2)
+                })
+            }
+            keyboard.addView(line, style.block(top = 4))
+        }
+        addView(keyboard, style.block(top = 8))
+    }
+
+    private fun previewText(text: String): String {
+        val point = text.codePointAt(0)
+        return when (Character.getType(point)) {
+            Character.NON_SPACING_MARK.toInt(),
+            Character.COMBINING_SPACING_MARK.toInt(),
+            Character.ENCLOSING_MARK.toInt(),
+            -> "◌$text"
+            else -> text
+        }
+    }
+
+    private fun addCatalog() {
+        val results = style.vertical()
+        val editor = EditText(context).apply {
+            hint = context.getString(R.string.settings_search)
+            setTextColor(style.text)
+            setHintTextColor(style.muted)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine(true)
+            minHeight = style.dp(52)
+            background = style.shape(style.surface, radius = 14, stroke = style.outline)
+            setPaddingRelative(style.dp(14), style.dp(7), style.dp(14), style.dp(7))
+            setText(query)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(text: Editable?) {
+                    query = text?.toString().orEmpty()
+                    renderCatalog(results)
+                }
+            })
+        }
+        search = editor
+        content.addView(editor, style.block())
+        content.addView(results, style.block(top = 10))
+        renderCatalog(results)
+    }
+
+    private fun renderCatalog(results: LinearLayout) {
+        results.removeAllViews()
+        val searchTerms = normalize(query.trim()).split(whitespace).filter(String::isNotEmpty)
+        val visible = entries.filter { (_, text) -> searchTerms.all { it in text } }
             .map { it.first }
             .groupBy { it.languageName }
         if (visible.isEmpty()) {
-            catalog.addView(
-                style.label(context.getString(R.string.settings_no_matches), 16f, style.muted),
+            results.addView(
+                style.label(context.getString(R.string.settings_no_matches), 15f, style.muted),
+                style.block(top = 4),
             )
             return
         }
 
         val enabled = preferences.enabledIds().toSet()
-        if (query.isEmpty()) {
-            catalog.addView(
-                style.label(context.getString(R.string.settings_all_heading), 19f, bold = true).apply {
-                    if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-                },
-                fullWidth(),
-            )
-        }
-        visible.forEach { (language, group) ->
+        for ((language, group) in visible) {
             val card = style.card()
-            card.addView(style.label(language, 18f, bold = true).apply {
-                if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+            card.addView(style.heading(language, 17f).apply {
                 textDirection = View.TEXT_DIRECTION_FIRST_STRONG
-            })
-            group.forEach { layout ->
-                card.addView(
-                    CheckBox(context).apply {
-                        text = layout.optionName
-                        textSize = 16f
-                        setTextColor(style.text)
-                        buttonTintList = ColorStateList.valueOf(style.accent)
-                        minHeight = style.dp(48)
-                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                        isChecked = layout.id in enabled
-                        setOnClickListener {
-                            if (preferences.setEnabled(layout.id, isChecked)) {
-                                renderEnabled()
-                            } else {
-                                isChecked = true
-                                Toast.makeText(context, R.string.settings_keep_one, Toast.LENGTH_SHORT).show()
-                            }
+            }, style.block())
+            for (layout in group) {
+                val choice = CheckBox(context).apply {
+                    text = layout.optionName
+                    textSize = 16f
+                    setTextColor(style.text)
+                    buttonTintList = ColorStateList.valueOf(style.accent)
+                    minHeight = style.dp(48)
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    isChecked = layout.id in enabled
+                    setOnClickListener {
+                        if (preferences.setEnabled(layout.id, isChecked)) {
+                            renderTabs()
+                        } else {
+                            isChecked = true
+                            Toast.makeText(context, R.string.settings_keep_one, Toast.LENGTH_SHORT).show()
                         }
-                    },
-                    fullWidth(),
-                )
+                    }
+                }
+                card.addView(choice, style.block())
             }
-            catalog.addView(card, fullWidth(top = 8))
+            results.addView(card, style.block(top = 7))
         }
     }
 
@@ -165,10 +241,10 @@ internal class LanguagePicker(
         name: String,
         enabled: Boolean,
         action: () -> Unit,
-    ) = style.button(symbol, action = action).apply {
+    ) = style.button(symbol, quiet = true, action = action).apply {
         isEnabled = enabled
         contentDescription = context.getString(description, name)
-        textSize = 20f
+        textSize = 19f
         setPadding(0, 0, 0, 0)
     }
 
@@ -196,13 +272,9 @@ internal class LanguagePicker(
             .replace(combiningMarks, "")
     }
 
-    private fun fullWidth(top: Int = 0) =
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, WRAP).apply {
-            topMargin = style.dp(top)
-        }
-
     private companion object {
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         val combiningMarks = Regex("\\p{M}+")
+        val whitespace = Regex("\\s+")
     }
 }

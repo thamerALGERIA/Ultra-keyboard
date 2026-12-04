@@ -9,9 +9,11 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -24,15 +26,21 @@ internal class SettingsStyle(private val context: Context, mode: String) {
         else -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
     }
-    val background = color(0xf3f6f4, 0x101918)
-    val surface = color(0xffffff, 0x1a2624)
-    val text = color(0x152622, 0xecf5ef)
-    val muted = color(0x4d625b, 0xb2c8bf)
-    val accent = color(0x076451, 0xa3ebd6)
-    val onAccent = color(0xffffff, 0x09382d)
-    val accentSurface = color(0xdbeee6, 0x213f35)
-    val outline = color(0xd2e0d9, 0x3c5149)
-    val field = color(0xf6f9f7, 0x131e1c)
+
+    val background = color(0xf0f4ef, 0x111916)
+    val surface = color(0xfbfdf9, 0x1b2621)
+    val text = color(0x182920, 0xf0f5ed)
+    val muted = color(0x506457, 0xb5c6b9)
+    val accent = color(0x126249, 0xa1e6c6)
+    val accentSurface = color(0xd9efe2, 0x2b473b)
+    val outline = color(0xd4e1d6, 0x3a5043)
+    val field = color(0xf1f6f0, 0x141e19)
+    val hero = color(0x16352a, 0x213c30)
+    val heroText = 0xfff7fcf8.toInt()
+    val heroMuted = 0xffbbd2c3.toInt()
+    val mint = 0xffabebc8.toInt()
+    val ink = 0xff17392a.toInt()
+    val heroField = color(0x10291f, 0x172e23)
 
     fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).roundToInt()
 
@@ -47,46 +55,86 @@ internal class SettingsStyle(private val context: Context, mode: String) {
         isBaselineAligned = false
     }
 
-    fun label(value: CharSequence, size: Float, color: Int = text, bold: Boolean = false): TextView {
-        return TextView(context).apply {
-            this.text = value
-            textSize = size
-            setTextColor(color)
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
+    fun label(
+        value: CharSequence,
+        size: Float,
+        color: Int = text,
+        bold: Boolean = false,
+    ): TextView = TextView(context).apply {
+        this.text = value
+        textSize = size
+        setTextColor(color)
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
-    fun card(accented: Boolean = false): LinearLayout = vertical().apply {
-        background = shape(if (accented) accentSurface else surface, radius = 22, stroke = outline)
-        setPaddingRelative(dp(18), dp(17), dp(18), dp(17))
+    fun heading(value: CharSequence, size: Float, color: Int = text): TextView =
+        label(value, size, color, bold = true).apply {
+            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+            setLineSpacing(0f, 1.04f)
+        }
+
+    fun card(featured: Boolean = false): LinearLayout = vertical().apply {
+        background = if (featured) shape(hero, radius = 27) else shape(surface, radius = 20, stroke = outline)
+        val inset = dp(if (featured) 20 else 14)
+        setPaddingRelative(inset, inset, inset, inset)
     }
 
-    fun button(label: CharSequence, primary: Boolean = false, action: () -> Unit): Button {
-        return Button(context, null, android.R.attr.borderlessButtonStyle).apply {
-            text = label
-            isAllCaps = false
-            textSize = 15f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            minHeight = dp(48)
-            minimumHeight = dp(48)
-            minWidth = dp(48)
-            minimumWidth = dp(48)
-            setPaddingRelative(dp(15), dp(8), dp(15), dp(8))
-            setTextColor(
-                ColorStateList(
-                    arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-                    intArrayOf(muted, if (primary) onAccent else accent),
-                ),
-            )
-            background = RippleDrawable(
-                ColorStateList.valueOf(withAlpha(if (primary) onAccent else accent, 34)),
-                shape(if (primary) accent else accentSurface, radius = 15),
-                shape(Color.WHITE, radius = 15),
-            )
-            stateListAnimator = null
-            setOnClickListener { action() }
+    fun button(
+        label: CharSequence,
+        filled: Boolean = false,
+        quiet: Boolean = false,
+        action: () -> Unit,
+    ): Button = Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+        text = label
+        isAllCaps = false
+        textSize = 15f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        minWidth = dp(48)
+        minimumWidth = dp(48)
+        setPaddingRelative(dp(13), dp(7), dp(13), dp(7))
+        val foreground = if (filled) ink else accent
+        val fill = when {
+            filled -> mint
+            quiet -> Color.TRANSPARENT
+            else -> accentSurface
         }
+        setTextColor(
+            ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(muted, foreground),
+            ),
+        )
+        background = ripple(fill, foreground, radius = 13)
+        stateListAnimator = null
+        setOnClickListener { action() }
+    }
+
+    fun route(title: String, summary: String, action: () -> Unit): View = horizontal().apply {
+        minimumHeight = dp(64)
+        setPaddingRelative(dp(13), dp(8), dp(12), dp(8))
+        background = ripple(Color.TRANSPARENT, accent, radius = 13)
+        isFocusable = true
+        contentDescription = "$title. $summary"
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = Button::class.java.name
+            }
+        }
+        setOnClickListener { action() }
+        val labels = vertical().apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            addView(label(title, 16f, bold = true))
+            addView(label(summary, 14f, muted), block(top = 1))
+        }
+        addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        addView(label(if (rtl) "‹" else "›", 24f, accent).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        })
     }
 
     fun divider(): View = View(context).apply {
@@ -94,6 +142,11 @@ internal class SettingsStyle(private val context: Context, mode: String) {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
+
+    fun block(top: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(top)
+        }
 
     fun shape(fill: Int, radius: Int, stroke: Int? = null): GradientDrawable = GradientDrawable().apply {
         setColor(fill)
@@ -105,7 +158,7 @@ internal class SettingsStyle(private val context: Context, mode: String) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         init {
-            background = shape(accent, radius = 16)
+            background = shape(hero, radius = 15)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 
@@ -113,7 +166,7 @@ internal class SettingsStyle(private val context: Context, mode: String) {
             super.onDraw(canvas)
             val unit = width / 48f
             val top = (height - 22 * unit) / 2
-            paint.color = onAccent
+            paint.color = mint
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = unit * 1.8f
             canvas.drawRoundRect(10 * unit, top, 38 * unit, top + 22 * unit, 4 * unit, 4 * unit, paint)
@@ -126,7 +179,11 @@ internal class SettingsStyle(private val context: Context, mode: String) {
         }
     }
 
-    private fun color(light: Int, dark: Int): Int = Color.BLACK or if (this.dark) dark else light
+    private fun ripple(fill: Int, foreground: Int, radius: Int) = RippleDrawable(
+        ColorStateList.valueOf((34 shl 24) or (foreground and 0x00ffffff)),
+        shape(fill, radius),
+        shape(Color.WHITE, radius),
+    )
 
-    private fun withAlpha(color: Int, alpha: Int): Int = (alpha shl 24) or (color and 0x00ffffff)
+    private fun color(light: Int, dark: Int): Int = Color.BLACK or if (this.dark) dark else light
 }
