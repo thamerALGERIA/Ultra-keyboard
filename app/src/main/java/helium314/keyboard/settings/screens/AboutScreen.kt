@@ -74,7 +74,7 @@ fun createAboutSettings(context: Context) = listOf(
             name = it.title,
             description = it.description,
             onClick = { },
-            icon = R.mipmap.ic_launcher_round
+            icon = R.drawable.ultra_launcher
         )
     },
     Setting(context, SettingsWithoutKey.VERSION, R.string.version) {
@@ -168,7 +168,7 @@ fun createAboutSettings(context: Context) = listOf(
             description = it.description,
             onClick = {
                 val intent = Intent()
-                intent.data = Links.GITHUB.toUri()
+                intent.data = Links.ULTRA_SOURCE.toUri()
                 intent.action = Intent.ACTION_VIEW
                 ctx.startActivity(intent)
             },

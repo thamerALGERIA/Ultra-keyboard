@@ -1,0 +1,15 @@
+[popup_keys]
+u ü
+. 。 …
+, ， 、
+! ！
+? ？
+: ：
+; ；
+punctuation !autoColumnOrder!8 ， 。 、 ？ ！ ； ： ' “ ” ‘ ’ （ ） … —
+
+[labels]
+alphabet: 拼音
+
+[tlds]
+com.cn

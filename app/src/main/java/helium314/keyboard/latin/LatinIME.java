@@ -65,6 +65,7 @@ import helium314.keyboard.latin.common.ViewOutlineProviderUtilsKt;
 import helium314.keyboard.latin.define.DebugFlags;
 import helium314.keyboard.latin.inputlogic.InputLogic;
 import helium314.keyboard.latin.personalization.PersonalizationHelper;
+import helium314.keyboard.latin.pinyin.PinyinInput;
 import helium314.keyboard.latin.settings.Settings;
 import helium314.keyboard.latin.settings.SettingsSubtype;
 import helium314.keyboard.latin.settings.SettingsValues;
@@ -137,6 +138,7 @@ public class LatinIME extends InputMethodService implements
             DictionaryFacilitatorProvider.getDictionaryFacilitator(false);
     private final DictionaryFacilitator mOriginalDictionaryFacilitator = mDictionaryFacilitator;
     final InputLogic mInputLogic = new InputLogic(this, this, mDictionaryFacilitator);
+    private PinyinInput mPinyinInput;
 
     // TODO: Move these {@link View}s to {@link KeyboardSwitcher}.
     private View mInputView;
@@ -246,8 +248,10 @@ public class LatinIME extends InputMethodService implements
             switch (msg.what) {
                 case MSG_UPDATE_SUGGESTION_STRIP:
                     cancelUpdateSuggestionStrip();
-                    latinIme.mInputLogic.performUpdateSuggestionStripSync(
-                            latinIme.mSettings.getCurrent(), msg.arg1 /* inputStyle */);
+                    if (!latinIme.isPinyinComposing()) {
+                        latinIme.mInputLogic.performUpdateSuggestionStripSync(
+                                latinIme.mSettings.getCurrent(), msg.arg1 /* inputStyle */);
+                    }
                     break;
                 case MSG_UPDATE_SHIFT_STATE:
                     latinIme.mKeyboardSwitcher.updateShiftState(latinIme.getCurrentAutoCapsState(),
@@ -263,9 +267,11 @@ public class LatinIME extends InputMethodService implements
                     }
                     break;
                 case MSG_RESUME_SUGGESTIONS:
-                    latinIme.mInputLogic.restartSuggestionsOnWordTouchedByCursor(
-                            latinIme.mSettings.getCurrent(),
-                            latinIme.mKeyboardSwitcher.getCurrentKeyboardScript());
+                    if (!latinIme.isPinyinComposing()) {
+                        latinIme.mInputLogic.restartSuggestionsOnWordTouchedByCursor(
+                                latinIme.mSettings.getCurrent(),
+                                latinIme.mKeyboardSwitcher.getCurrentKeyboardScript());
+                    }
                     break;
                 case MSG_REOPEN_DICTIONARIES:
                     // We need to re-evaluate the currently composing word in case the script has
@@ -556,6 +562,8 @@ public class LatinIME extends InputMethodService implements
         mDisplayContext = KtxKt.getDisplayContext(this);
         KeyboardSwitcher.init(this);
         super.onCreate();
+        mPinyinInput = new PinyinInput(this, mInputLogic.mConnection, mHandler,
+                this::showPinyinSuggestions);
 
         loadSettings();
         mClipboardHistoryManager.onCreate();
@@ -705,6 +713,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onDestroy() {
+        if (mPinyinInput != null) mPinyinInput.close();
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
@@ -778,12 +787,17 @@ public class LatinIME extends InputMethodService implements
     }
 
     public void updateSuggestionStripView(View view) {
-        mSuggestionStripView = mSettings.getCurrent().mToolbarMode == ToolbarMode.HIDDEN || isEmojiSearch()?
-                        null : view.findViewById(R.id.suggestion_strip_view);
+        mSuggestionStripView = shouldHideSuggestionStrip()
+                ? null : view.findViewById(R.id.suggestion_strip_view);
         if (hasSuggestionStripView()) {
             mSuggestionStripView.setRtl(mRichImm.getCurrentSubtype().isRtlSubtype());
             mSuggestionStripView.setListener(this, view);
         }
+    }
+
+    public boolean shouldHideSuggestionStrip() {
+        return isEmojiSearch()
+                || (mSettings.getCurrent().mToolbarMode == ToolbarMode.HIDDEN && !isPinyinEditor());
     }
 
     @Override
@@ -793,6 +807,10 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onStartInput(final EditorInfo editorInfo, final boolean restarting) {
+        if (mPinyinInput != null) {
+            if (restarting) mPinyinInput.finish();
+            mPinyinInput.resetEditor();
+        }
         mHandler.onStartInput(editorInfo, restarting);
     }
 
@@ -804,6 +822,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onFinishInputView(final boolean finishingInput) {
+        if (mPinyinInput != null) mPinyinInput.finish();
         StatsUtils.onFinishInputView();
         mHandler.onFinishInputView(finishingInput);
         mStatsUtilsManager.onFinishInputView();
@@ -813,6 +832,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onFinishInput() {
+        if (mPinyinInput != null) mPinyinInput.resetEditor();
         mHandler.onFinishInput();
         BackgroundGatheringCache.saveOrClear(this);
     }
@@ -834,6 +854,7 @@ public class LatinIME extends InputMethodService implements
 
         if (DebugFlags.DEBUG_ENABLED)
             Log.d(TAG, "switching to subtype " + SettingsSubtype.Companion.toSettingsSubtype(subtype));
+        if (mPinyinInput != null) mPinyinInput.finish();
         mSubtypeState.onSubtypeChanged(oldSubtype, subtype);
         StatsUtils.onSubtypeChanged(oldSubtype, subtype);
         mRichImm.onSubtypeChanged(subtype);
@@ -1074,6 +1095,8 @@ public class LatinIME extends InputMethodService implements
                                   final int composingSpanStart, final int composingSpanEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 composingSpanStart, composingSpanEnd);
+        if (mPinyinInput != null && mPinyinInput.onSelection(oldSelStart, oldSelEnd,
+                newSelStart, newSelEnd, composingSpanStart, composingSpanEnd)) return;
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "onUpdateSelection: oss=" + oldSelStart + ", ose=" + oldSelEnd
                     + ", nss=" + newSelStart + ", nse=" + newSelEnd
@@ -1327,7 +1350,8 @@ public class LatinIME extends InputMethodService implements
     @RequiresApi(api = Build.VERSION_CODES.R)
     public boolean onInlineSuggestionsResponse(InlineSuggestionsResponse response) {
         Log.d(TAG,"onInlineSuggestionsResponse called");
-        if (Settings.getValues().mSuggestionStripHiddenPerUserSettings) {
+        if (!hasSuggestionStripView() || isPinyinComposing()
+                || Settings.getValues().mSuggestionStripHiddenPerUserSettings) {
             return false;
         }
 
@@ -1428,6 +1452,7 @@ public class LatinIME extends InputMethodService implements
     // This method is public for testability of LatinIME, but also in the future it should
     // completely replace #onCodeInput.
     public void onEvent(@NonNull final Event event) {
+        if (handlePinyinKey(event, () -> onEvent(event))) return;
         if (KeyCode.VOICE_INPUT == event.getKeyCode()) {
             mRichImm.switchToShortcutIme(this);
         }
@@ -1439,10 +1464,23 @@ public class LatinIME extends InputMethodService implements
         mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
     }
 
+    public boolean handlePinyinKey(@NonNull final Event event, @NonNull final Runnable replay) {
+        if (!isPinyinEditor() || !mPinyinInput.isAvailable() || !mPinyinInput.onKey(event, replay)) {
+            return false;
+        }
+        updateAfterPinyinKey(event);
+        return true;
+    }
+
     public void onTextInput(@Nullable String rawText) {
         if (rawText == null) return;
         // TODO: have the keyboard pass the correct key code when we need it.
         Event event = Event.createSoftwareTextEvent(rawText, KeyCode.MULTIPLE_CODE_POINTS, null);
+        if (isPinyinEditor() && mPinyinInput.isAvailable()
+                && mPinyinInput.onText(rawText, () -> onTextInput(rawText))) {
+            updateAfterPinyinKey(event);
+            return;
+        }
         InputTransaction completeInputTransaction = mInputLogic.onTextInput(mSettings.getCurrent(),
             event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
@@ -1451,6 +1489,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     public void onStartBatchInput() {
+        if (mPinyinInput != null) mPinyinInput.finish();
         mInputLogic.onStartBatchInput(mSettings.getCurrent(), mKeyboardSwitcher, mHandler);
         mGestureConsumer.onGestureStarted(mRichImm.getCurrentSubtypeLocale(), mKeyboardSwitcher.getKeyboard());
     }
@@ -1495,7 +1534,33 @@ public class LatinIME extends InputMethodService implements
         return null != mSuggestionStripView;
     }
 
+    private boolean isPinyinEditor() {
+        return mPinyinInput != null && mRichImm != null && !mSettings.getCurrent().mIsLocked
+                && !isEmojiSearch() && PinyinInput.supportsEditor(getCurrentInputEditorInfo())
+                && mRichImm.getCurrentSubtype().getRawSubtype().containsExtraValueKey(PinyinInput.SUBTYPE_MARKER);
+    }
+
+    private boolean isPinyinComposing() {
+        return mPinyinInput != null && mPinyinInput.isComposing();
+    }
+
+    private void updateAfterPinyinKey(final Event event) {
+        mHandler.cancelUpdateSuggestionStrip();
+        mHandler.cancelResumeSuggestions();
+        if (mPinyinInput.isWaitingForCommit()) return;
+        AccessibilityUtils.Companion.getInstance().setAutoCorrection(SuggestedWords.getEmptyInstance());
+        mSubtypeState.setCurrentSubtypeHasBeenUsed();
+        mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
+    }
+
+    private void showPinyinSuggestions(final SuggestedWords suggestedWords) {
+        if (!hasSuggestionStripView() || !onEvaluateInputViewShown()) return;
+        mSuggestionStripView.setSuggestions(suggestedWords, false);
+        if (!suggestedWords.isEmpty()) mSuggestionStripView.setToolbarVisibility(false);
+    }
+
     private void setSuggestedWords(final SuggestedWords suggestedWords) {
+        if (isPinyinComposing()) return;
         final SettingsValues currentSettingsValues = mSettings.getCurrent();
         mInputLogic.setSuggestedWords(suggestedWords);
         // TODO: Modify this when we support suggestions with hard keyboard
@@ -1528,6 +1593,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void setSuggestions(final SuggestedWords suggestedWords) {
+        if (isPinyinComposing()) return;
         if (suggestedWords.isEmpty()) {
             // avoids showing clipboard suggestion when starting gesture typing
             // should be fine, as there will be another suggestion in a few ms
@@ -1553,6 +1619,11 @@ public class LatinIME extends InputMethodService implements
     // interface
     @Override
     public void pickSuggestionManually(final SuggestedWordInfo suggestionInfo) {
+        if (suggestionInfo != null && suggestionInfo.mSourceDict == PinyinInput.SOURCE) {
+            if (isPinyinEditor()) mPinyinInput.pick(suggestionInfo);
+            return;
+        }
+        if (isPinyinComposing()) return;
         final InputTransaction completeInputTransaction = mInputLogic.onPickSuggestionManually(
                 mSettings.getCurrent(), suggestionInfo,
                 mKeyboardSwitcher.getKeyboardCapsMode(),
@@ -1566,7 +1637,7 @@ public class LatinIME extends InputMethodService implements
      *  returns whether a clipboard suggestion has been set.
      */
     public boolean tryShowClipboardSuggestion() {
-        if (!hasSuggestionStripView()) return false;
+        if (!hasSuggestionStripView() || isPinyinComposing()) return false;
         View clipboardView = mClipboardHistoryManager.getClipboardSuggestionView(getCurrentInputEditorInfo(), mSuggestionStripView);
         if (clipboardView != null) {
             mSuggestionStripView.setExternalSuggestionView(clipboardView, false);
@@ -1582,6 +1653,7 @@ public class LatinIME extends InputMethodService implements
     // and there is a selection of text or it's the start of a line.
     @Override
     public void setNeutralSuggestionStrip() {
+        if (isPinyinComposing()) return;
         final SettingsValues currentSettings = mSettings.getCurrent();
         if (tryShowClipboardSuggestion()) {
             // clipboard suggestion has been set
@@ -1622,6 +1694,9 @@ public class LatinIME extends InputMethodService implements
         // post a message.
         mHandler.postReopenDictionaries();
         loadSettings();
+        if (mInputView != null && hasSuggestionStripView() == shouldHideSuggestionStrip()) {
+            updateSuggestionStripView(mInputView);
+        }
         if (mKeyboardSwitcher.getMainKeyboardView() != null) {
             // Reload keyboard because the current language has been changed.
             mKeyboardSwitcher.reloadMainKeyboard();

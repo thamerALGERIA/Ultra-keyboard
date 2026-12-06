@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="MissingTranslation">
+    <string name="ultra_setup_resume">Set up your keyboard</string>
+    <string name="ultra_setup_enable">Enable</string>
+    <string name="ultra_setup_enabled">Enabled</string>
+    <string name="ultra_setup_select">Select</string>
+    <string name="ultra_setup_selected">Selected</string>
+    <string name="ultra_setup_test">Try</string>
+    <string name="ultra_setup_complete">Complete</string>
+    <string name="ultra_setup_current">Current</string>
+    <string name="ultra_setup_pending">Pending</string>
+    <string name="ultra_setup_enable_title">Enable %1$s</string>
+    <string name="ultra_setup_enable_detail">Turn on %1$s in Android’s on-screen keyboard settings, then return here.</string>
+    <string name="ultra_setup_enable_action">Open Android settings</string>
+    <string name="ultra_setup_select_title">Choose %1$s</string>
+    <string name="ultra_setup_select_detail">Select %1$s from Android’s keyboard list.</string>
+    <string name="ultra_setup_select_action">Choose keyboard</string>
+    <string name="ultra_setup_settings_unavailable">Open Android settings and look for On-screen keyboard.</string>
+    <string name="ultra_setup_open_settings">Open keyboard settings</string>
+    <string name="ultra_setup_test_title">Try typing</string>
+    <string name="ultra_setup_test_hint">Type a few words here</string>
+    <string name="ultra_setup_test_clear">Clear</string>
+</resources>

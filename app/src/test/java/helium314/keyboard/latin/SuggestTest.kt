@@ -345,6 +345,7 @@ class SuggestTest {
     }
 
     @Test fun `prefer next word suggestions`() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_KEY_USE_PERSONALIZED_DICTS, true) }
         glideTypingSuggestions = suggestionResults(listOf(
             suggestion("ab", 1000),
             suggestion("next", 935),

@@ -1,2 +1,4 @@
+rootProject.name = "Ultra-keyboard"
+
 include ':app'
 include ':tools:make-emoji-keys'

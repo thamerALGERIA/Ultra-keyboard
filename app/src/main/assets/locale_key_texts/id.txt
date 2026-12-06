@@ -1,0 +1,5 @@
+[popup_keys]
+e é è ê
+
+[tlds]
+id co.id

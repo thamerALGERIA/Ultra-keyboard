@@ -63,7 +63,7 @@ public final class JniUtils {
         } catch (Exception e) {
             userSuppliedLibrary = null;
         }
-        if (!BuildConfig.BUILD_TYPE.equals("nouserlib") && userSuppliedLibrary != null) {
+        if (BuildConfig.ENABLE_EXTERNAL_GESTURE_LIBRARY && userSuppliedLibrary != null) {
             String wantedChecksum = expectedDefaultChecksum();
             try {
                 if (app != null) {
@@ -91,7 +91,7 @@ public final class JniUtils {
             }
         }
 
-        if (!sHaveGestureLib) {
+        if (!sHaveGestureLib && BuildConfig.ENABLE_EXTERNAL_GESTURE_LIBRARY) {
             // try loading google library, will fail unless the library is in system and this is a system app
             try {
                 System.loadLibrary(JNI_LIB_NAME_GOOGLE);

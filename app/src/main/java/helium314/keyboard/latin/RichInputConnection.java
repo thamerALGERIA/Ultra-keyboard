@@ -143,6 +143,11 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         return mIC != null;
     }
 
+    @Nullable
+    public InputConnection getCurrentInputConnection() {
+        return mParent.getCurrentInputConnection();
+    }
+
     /**
      * Returns whether or not the underlying InputConnection is slow. When true, we want to avoid
      * calling InputConnection methods that trigger an IPC round-trip (e.g., getTextAfterCursor).
@@ -690,10 +695,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     public boolean setComposingText(final CharSequence text, final int newCursorPosition) {
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
         if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
-        mExpectedSelStart += text.length() - mComposingText.length();
-        mExpectedSelEnd = mExpectedSelStart;
-        mComposingText.setLength(0);
-        mComposingText.append(text);
+        rememberComposingText(text);
         // TODO: support values of newCursorPosition != 1. At this time, this is never called with
         //  newCursorPosition != 1.
         if (isConnected()) {
@@ -714,6 +716,24 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         }
         if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
         return true;
+    }
+
+    /** Set an IME-owned composing span without reading back or logging its text. */
+    public boolean trySetComposingText(final CharSequence text) {
+        if (DEBUG_BATCH_NESTING) checkBatchEdit();
+        if (!isConnected() || !mIC.setComposingText(text, 1)) return false;
+        if (mComposingText.length() == 0 && mExpectedSelStart >= 0 && mExpectedSelEnd >= 0) {
+            mExpectedSelStart = Math.min(mExpectedSelStart, mExpectedSelEnd);
+        }
+        rememberComposingText(text);
+        return true;
+    }
+
+    private void rememberComposingText(final CharSequence text) {
+        mExpectedSelStart += text.length() - mComposingText.length();
+        mExpectedSelEnd = mExpectedSelStart;
+        mComposingText.setLength(0);
+        mComposingText.append(text);
     }
 
     /**

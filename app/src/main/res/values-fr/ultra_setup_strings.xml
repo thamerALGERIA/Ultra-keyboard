@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ultra_setup_resume">Configurer le clavier</string>
+    <string name="ultra_setup_enable">Activer</string>
+    <string name="ultra_setup_enabled">Activé</string>
+    <string name="ultra_setup_select">Sélectionner</string>
+    <string name="ultra_setup_selected">Sélectionné</string>
+    <string name="ultra_setup_test">Essayer</string>
+    <string name="ultra_setup_complete">Terminée</string>
+    <string name="ultra_setup_current">En cours</string>
+    <string name="ultra_setup_pending">À venir</string>
+    <string name="ultra_setup_enable_title">Activez %1$s</string>
+    <string name="ultra_setup_enable_detail">Activez %1$s dans les paramètres du clavier à l’écran d’Android, puis revenez ici.</string>
+    <string name="ultra_setup_enable_action">Ouvrir les paramètres Android</string>
+    <string name="ultra_setup_select_title">Choisissez %1$s</string>
+    <string name="ultra_setup_select_detail">Sélectionnez %1$s dans la liste des claviers Android.</string>
+    <string name="ultra_setup_select_action">Choisir le clavier</string>
+    <string name="ultra_setup_settings_unavailable">Ouvrez les paramètres Android et recherchez « Clavier à l’écran ».</string>
+    <string name="ultra_setup_open_settings">Ouvrir les paramètres du clavier</string>
+    <string name="ultra_setup_test_title">Essayez le clavier</string>
+    <string name="ultra_setup_test_hint">Écrivez quelques mots ici</string>
+    <string name="ultra_setup_test_clear">Effacer</string>
+</resources>

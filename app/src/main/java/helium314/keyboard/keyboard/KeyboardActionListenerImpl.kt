@@ -91,15 +91,20 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         }
 
         if (event.isHandled) {
-            inputLogic.onCodeInput(
-                settings.current, event,
-                keyboardSwitcher.getKeyboardCapsMode(), // TODO: this is not necessarily correct for a hardware keyboard right now
-                keyboardSwitcher.getCurrentKeyboardScript(),
-                latinIME.mHandler
-            )
+            dispatchHardwareKey(event)
             return true
         }
         return false
+    }
+
+    private fun dispatchHardwareKey(event: Event) {
+        if (latinIME.isInputViewShown && latinIME.handlePinyinKey(event) { dispatchHardwareKey(event) }) return
+        inputLogic.onCodeInput(
+            settings.current, event,
+            keyboardSwitcher.getKeyboardCapsMode(), // TODO: this is not necessarily correct for a hardware keyboard right now
+            keyboardSwitcher.getCurrentKeyboardScript(),
+            latinIME.mHandler,
+        )
     }
 
     override fun onCodeInput(primaryCode: Int, x: Int, y: Int, isKeyRepeat: Boolean) {

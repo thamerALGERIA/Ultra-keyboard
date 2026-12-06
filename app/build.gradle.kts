@@ -1,4 +1,5 @@
 import com.android.build.api.variant.ApplicationVariant
+import com.android.build.api.variant.HasUnitTestBuilder
 
 plugins {
     id("com.android.application")
@@ -10,11 +11,13 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "helium314.keyboard"
+        applicationId = "io.github.thameralgeria.ultrakeyboard"
         minSdk = 21
         targetSdk = 37
-        versionCode = 4201
-        versionName = "4.2"
+        versionCode = 300
+        versionName = "0.3.0"
+        buildConfigField("boolean", "ENABLE_EXTERNAL_GESTURE_LIBRARY", "false")
+        buildConfigField("boolean", "ENABLE_GESTURE_DATA_COLLECTION", "false")
         ndk {
             abiFilters.clear()
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
@@ -66,7 +69,7 @@ android {
             }
             variant.outputs.forEach { output ->
                 if (output is com.android.build.api.variant.impl.VariantOutputImpl) {
-                    output.outputFileName = "HeliBoard_${defaultConfig.versionName}-${variant.buildType}.apk"
+                    output.outputFileName = "Ultra-keyboard-${defaultConfig.versionName}-${variant.buildType}.apk"
                 }
             }
         }
@@ -112,6 +115,12 @@ android {
     namespace = "helium314.keyboard.latin"
     lint {
         abortOnError = true
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("runTests")) {
+        (it as HasUnitTestBuilder).enableUnitTest = true
     }
 }
 

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ultra_setup_resume">إعداد لوحة المفاتيح</string>
+    <string name="ultra_setup_enable">التفعيل</string>
+    <string name="ultra_setup_enabled">مفعّلة</string>
+    <string name="ultra_setup_select">الاختيار</string>
+    <string name="ultra_setup_selected">محددة</string>
+    <string name="ultra_setup_test">التجربة</string>
+    <string name="ultra_setup_complete">مكتملة</string>
+    <string name="ultra_setup_current">الحالية</string>
+    <string name="ultra_setup_pending">قيد الانتظار</string>
+    <string name="ultra_setup_enable_title">فعّل %1$s</string>
+    <string name="ultra_setup_enable_detail">فعّل %1$s من إعدادات لوحة المفاتيح على الشاشة في أندرويد، ثم عُد إلى هنا.</string>
+    <string name="ultra_setup_enable_action">فتح إعدادات أندرويد</string>
+    <string name="ultra_setup_select_title">اختر %1$s</string>
+    <string name="ultra_setup_select_detail">اختر %1$s من قائمة لوحات مفاتيح أندرويد.</string>
+    <string name="ultra_setup_select_action">اختيار لوحة المفاتيح</string>
+    <string name="ultra_setup_settings_unavailable">افتح إعدادات أندرويد وابحث عن لوحة المفاتيح على الشاشة.</string>
+    <string name="ultra_setup_open_settings">فتح إعدادات لوحة المفاتيح</string>
+    <string name="ultra_setup_test_title">جرّب الكتابة</string>
+    <string name="ultra_setup_test_hint">اكتب بضع كلمات هنا</string>
+    <string name="ultra_setup_test_clear">مسح</string>
+</resources>
